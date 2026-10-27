@@ -6,6 +6,7 @@ import { LocaleSync } from "./locale-sync";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/feedback/toaster";
 import { TourProvider } from "@/features/tour/tour-provider";
+import { TourSafetyNet } from "./tour-safety-net";
 
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
@@ -14,6 +15,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
         <QueryProvider>
           <TooltipProvider delayDuration={200}>
             <LocaleSync />
+            <TourSafetyNet />
             <TourProvider>{children}</TourProvider>
             <Toaster />
           </TooltipProvider>

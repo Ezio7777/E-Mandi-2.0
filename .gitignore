@@ -84,6 +84,9 @@ backend/.tox/
 backend/.nox/
 backend/.venv/
 backend/venv/
+backend/Oauth.json
+backend/aws.csv
+backend/razorpay.csv
 backend/env/
 backend/.env
 backend/.env.*

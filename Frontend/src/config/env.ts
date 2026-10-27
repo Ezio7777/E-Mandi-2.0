@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { readOfflineDemoFlag } from "./offline-demo";
 
 const blank = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
 
@@ -34,26 +35,31 @@ const data = parsed.success
     };
 
 /**
- * Demo mode = built-in sample data answered inside the browser, no backend needed (e.g. a bare Vercel deploy).
+ * Demo BUILD = built-in sample data answered inside the browser, no backend needed (e.g. a bare Vercel deploy).
  *  - NEXT_PUBLIC_DEMO_MODE=true  → always demo
- *  - NEXT_PUBLIC_DEMO_MODE=false → always real backend (NEXT_PUBLIC_API_URL required)
+ *  - NEXT_PUBLIC_DEMO_MODE=false → real backend (NEXT_PUBLIC_API_URL required)
  *  - unset                        → demo when no NEXT_PUBLIC_API_URL is configured, real backend otherwise
+ * This is only the build default. `env.demoMode` below is ALSO true while the user is inside an offline-demo session
+ * (a demo button was pressed in this tab), even on a build that has a live backend configured.
  */
-const demoMode = data.NEXT_PUBLIC_DEMO_MODE === "true" || (data.NEXT_PUBLIC_DEMO_MODE !== "false" && !data.NEXT_PUBLIC_API_URL);
+const isDemoBuild = data.NEXT_PUBLIC_DEMO_MODE === "true" || (data.NEXT_PUBLIC_DEMO_MODE !== "false" && !data.NEXT_PUBLIC_API_URL);
 
-if (!demoMode && !data.NEXT_PUBLIC_API_URL && !process.env.SKIP_ENV_VALIDATION) {
+if (!isDemoBuild && !data.NEXT_PUBLIC_API_URL && !process.env.SKIP_ENV_VALIDATION) {
   throw new Error("NEXT_PUBLIC_DEMO_MODE=false requires NEXT_PUBLIC_API_URL to be set.");
 }
 
 const apiUrl = (data.NEXT_PUBLIC_API_URL ?? "").replace(/\/+$/, "");
 
 export const env = {
-  demoMode,
+  /** Offline demo is active: a demo build, OR a demo session in this tab. Evaluated on every read (a getter on purpose). */
+  get demoMode(): boolean { return isDemoBuild || readOfflineDemoFlag(); },
+  /** Build-time only: the whole deployment is a demo (no live mode exists in it). */
+  isDemoBuild,
   apiUrl,
-  wsUrl: demoMode ? "" : (data.NEXT_PUBLIC_WS_URL ?? apiUrl.replace(/^http/, "ws")).replace(/\/+$/, ""),
+  wsUrl: isDemoBuild ? "" : (data.NEXT_PUBLIC_WS_URL ?? apiUrl.replace(/^http/, "ws")).replace(/\/+$/, ""),
   googleClientId: data.NEXT_PUBLIC_GOOGLE_CLIENT_ID,
   paymentPublicKey: data.NEXT_PUBLIC_PAYMENT_PUBLIC_KEY,
   appEnv: data.NEXT_PUBLIC_APP_ENV,
   isProd: data.NEXT_PUBLIC_APP_ENV === "production",
-  isGoogleEnabled: Boolean(data.NEXT_PUBLIC_GOOGLE_CLIENT_ID) && !demoMode,
+  isGoogleEnabled: Boolean(data.NEXT_PUBLIC_GOOGLE_CLIENT_ID) && !isDemoBuild,
 } as const;

@@ -13,7 +13,7 @@ const items = [
   { role: "admin", key: "auth.tryDemoAdmin", Icon: Shield },
 ] as const;
 
-/** One tap: real backend demo login, then the guided tour for that role starts. */
+/** One tap: ALWAYS the offline, frontend-only demo (never the live backend), then the guided tour for that role starts. */
 export function DemoButtons({ startTour = true, layout = "row" }: { startTour?: boolean; layout?: "row" | "stack" }) {
   const demo = useDemoLogin();
   const dispatch = useAppDispatch();

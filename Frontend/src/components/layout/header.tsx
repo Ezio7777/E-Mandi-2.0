@@ -7,6 +7,7 @@ import { DemoBadge } from "@/features/demo/demo-badge";
 import { TourLauncher } from "@/features/tour/tour-launcher";
 import { NotificationBell } from "@/features/notifications/notification-bell";
 import { useLogout } from "@/services/auth";
+import { useOfflineDemo } from "@/hooks/use-offline-demo";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { drawerToggled } from "@/store/slices/ui.slice";
 import { useT } from "@/lib/i18n";
@@ -16,6 +17,7 @@ export function Header() {
   const dispatch = useAppDispatch();
   const user = useAppSelector((s) => s.auth.user);
   const logout = useLogout();
+  const offlineDemo = useOfflineDemo(); // the guided tour is offline-demo only; never launchable over live data
   const { t } = useT();
   return (
     <header className="sticky top-0 z-30 flex items-center gap-2 border-b bg-background/90 px-3 pt-safe backdrop-blur sm:px-4">
@@ -30,7 +32,7 @@ export function Header() {
         </div>
         <div className="ml-1"><DemoBadge /></div>
         <div className="ml-auto flex items-center">
-          <div className="hidden sm:flex"><TourLauncher /></div>
+          {offlineDemo && <div className="hidden sm:flex"><TourLauncher /></div>}
           <NotificationBell />
           <div className="hidden sm:flex"><LanguageSwitcher /><ThemeToggle /></div>
           <Button variant="ghost" size="icon" onClick={() => logout.mutate()} aria-label={t("common.logout")}>

@@ -12,7 +12,7 @@ Import the repo into Vercel and deploy. **Set no environment variables.** With n
 | `NEXT_PUBLIC_API_URL=https://your-api` | your real backend |
 | `NEXT_PUBLIC_API_URL=…` + `NEXT_PUBLIC_DEMO_MODE=true` | demo data even though a URL is set |
 
-The demo layer implements the same endpoints and DTOs as `docs/BACKEND_CONTRACT.md`, so switching to the real backend later needs no code change.
+The demo layer implements the contract in `docs/BACKEND_CONTRACT.md`, which is **not** the real backend's contract. Live integration is being done stage by stage (see `docs/LIVE_INTEGRATION.md`); until a stage lands, its endpoints fail with `NOT_MIGRATED` in a live build. The offline demo is unaffected.
 
 ## Run
 ```bash
@@ -42,7 +42,7 @@ The middleware reads a non-sensitive `emandi_session` hint cookie only for redir
 Full backend hand-off (endpoints, DTOs, CORS, camelCase rule): `docs/BACKEND_CONTRACT.md`.
 
 ## Local QA with the external mock server (optional)
-You no longer need this just to see the app: with no `NEXT_PUBLIC_API_URL` it uses built-in demo data. `tools/mock-api/server.mjs` is only for testing the real-backend (HTTP) code path. It is a small stand-in that follows the contract above (seeded farmer/buyer/admin data). It exists only for QA and is not used by the app.
+You no longer need this just to see the app: with no `NEXT_PUBLIC_API_URL` it uses built-in demo data. `tools/mock-api/server.mjs` speaks the old demo contract and no longer exercises a live path (superseded by the real backend in `DEMO_MODE`; see `docs/LIVE_INTEGRATION.md`). It is a small stand-in that follows the contract above (seeded farmer/buyer/admin data). It exists only for QA and is not used by the app.
 ```bash
 npm run mock-api                       # :8000
 npm run build && npm start             # against NEXT_PUBLIC_API_URL=http://localhost:8000

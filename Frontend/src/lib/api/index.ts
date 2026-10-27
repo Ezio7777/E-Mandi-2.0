@@ -1,6 +1,8 @@
 export * from "./client";
 export * from "./errors";
-export { authApi } from "./auth";
+export { dual } from "./dual";
+export { isOfflineDemo, enterOfflineDemo, leaveOfflineDemo } from "./mode";
+export { authApi, type OtpChallenge, type RegisterInput, type VerifyOtpInput } from "./auth";
 export { listingsApi } from "./listings";
 export { ordersApi } from "./orders";
 export { paymentsApi } from "./payments";
