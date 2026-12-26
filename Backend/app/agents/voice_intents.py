@@ -56,8 +56,9 @@ class Parsed:
     source: str = "rules"              # rules | llm | context
 
 
-_QTY = re.compile(r"(\d{1,6})\s*(?:kg|kgs|kilo|kilos|किलो|ಕೆಜಿ|ಕೆ\.ಜಿ)", re.IGNORECASE)
-_QUINTAL = re.compile(r"(\d{1,4})\s*(?:quintal|quintals|क्विंटल|ಕ್ವಿಂಟಾಲ್)", re.IGNORECASE)
+_NUM = r"(\d[\d,]*(?:\.\d+)?)"  # 1,000 / 1.5 / 500: the WHOLE number before the unit, not just the digits touching it
+_QTY = re.compile(_NUM + r"\s*(?:kg|kgs|kilo|kilos|किलो|ಕೆಜಿ|ಕೆ\.ಜಿ)", re.IGNORECASE)
+_QUINTAL = re.compile(_NUM + r"\s*(?:quintal|quintals|क्विंटल|ಕ್ವಿಂಟಾಲ್)", re.IGNORECASE)
 
 
 def extract_days(t: str) -> int:
@@ -71,9 +72,17 @@ def extract_days(t: str) -> int:
 def extract_quantity_kg(t: str) -> int | None:
     m = _QTY.search(t)
     if m:
-        return min(int(m.group(1)), 1_000_000)
+        return _to_kg(m.group(1), 1)
     q = _QUINTAL.search(t)
-    return min(int(q.group(1)) * 100, 1_000_000) if q else None
+    return _to_kg(q.group(1), 100) if q else None
+
+
+def _to_kg(raw: str, factor: int) -> int | None:
+    try:
+        kg = round(float(raw.replace(",", "")) * factor)
+    except ValueError:
+        return None
+    return min(kg, 1_000_000) if kg > 0 else None  # 0 means "not given" (caller falls back to the default lot)
 
 
 def classify(text: str) -> Intent:

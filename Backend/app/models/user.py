@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, DateTime, String, Text
+from sqlalchemy import Boolean, DateTime, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin, pg_enum, uuid_pk
@@ -19,6 +19,7 @@ class User(Base, TimestampMixin):
     email: Mapped[str | None] = mapped_column(String(320), unique=True, index=True)
     phone: Mapped[str | None] = mapped_column(String(20), unique=True, index=True)
     password_hash: Mapped[str | None] = mapped_column(String(255))
+    auth_user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, unique=True)  # Supabase auth.users.id
     google_sub: Mapped[str | None] = mapped_column(String(255), unique=True)
     auth_provider: Mapped[AuthProvider] = mapped_column(pg_enum(AuthProvider), default=AuthProvider.LOCAL)
     full_name: Mapped[str] = mapped_column(String(200))

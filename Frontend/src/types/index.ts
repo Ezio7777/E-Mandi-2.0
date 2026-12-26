@@ -35,6 +35,9 @@ export interface ImageDto {
 export interface UploadInitDto {
   uploadUrl: string;
   fields?: Record<string, string>;
+  /** "PUT" for Supabase signed uploads (raw body + `headers`); omitted/"POST" = S3 multipart form. */
+  method?: string;
+  headers?: Record<string, string>;
   objectKey: string;
 }
 

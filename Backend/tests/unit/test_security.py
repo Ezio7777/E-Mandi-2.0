@@ -56,4 +56,5 @@ def test_production_config_guards():
         Settings(ENVIRONMENT="production", JWT_SECRET="short")
     with pytest.raises(ValueError):
         Settings(ENVIRONMENT="test", CORS_ORIGINS="*")
-    assert Settings(ENVIRONMENT="production", JWT_SECRET="x" * 40, DATABASE_URL="postgresql+asyncpg://u:realpw@db/x").is_production
+    assert Settings(ENVIRONMENT="production", JWT_SECRET="x" * 40, DATABASE_URL="postgresql+asyncpg://u:realpw@db/x",
+                    DEMO_MODE=False, FRONTEND_URL="https://app.example.com", CORS_ORIGINS="https://app.example.com", PAYMENT_PROVIDER="razorpay", PAYMENT_KEY_ID="k", PAYMENT_KEY_SECRET="s", PAYMENT_WEBHOOK_SECRET="w").is_production

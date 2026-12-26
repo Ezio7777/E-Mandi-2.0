@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 : "${OPS_BUCKET:?set OPS_BUCKET to the OpsBucketName stack output}"
 NAME="e-mandi-$(date -u +%Y%m%dT%H%M%SZ)"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
-tar --exclude='.git' --exclude='.env' --exclude='.env.*' --exclude='__pycache__' --exclude='*.pyc' --exclude='.pytest_cache' \
+tar --exclude='.git' --exclude='.env' --exclude='.env.*' --exclude='Oauth.json' --exclude='*.csv' --exclude='*.rdb' --exclude='*.pem' --exclude='*.key' --exclude='__pycache__' --exclude='*.pyc' --exclude='.pytest_cache' \
     --exclude='.ruff_cache' --exclude='.mypy_cache' --exclude='*.egg-info' --exclude='*.zip' --exclude='backups' --exclude='.venv' \
     -czf "$TMP/$NAME.tar.gz" .
 ( cd "$TMP" && sha256sum "$NAME.tar.gz" > "$NAME.tar.gz.sha256" )

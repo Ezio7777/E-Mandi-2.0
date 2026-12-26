@@ -1,8 +1,10 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { env } from "@/config/env";
 import { useGoogleLogin } from "@/services/auth";
 import type { SignupRole } from "@/lib/api/adapters";
+import { supabaseGoogleRedirect } from "@/lib/supabase/client";
 import { describeAuthError } from "./auth-errors";
 
 interface GoogleId {
@@ -20,6 +22,26 @@ const SRC = "https://accounts.google.com/gsi/client";
  * `role` only matters when the Google account is new (the backend ignores it for existing accounts); defaults to buyer.
  */
 export function GoogleButton({ role = "buyer" }: { role?: SignupRole }) {
+  // Supabase mode: the redirect flow replaces Google's own button; still shown only when NEXT_PUBLIC_GOOGLE_CLIENT_ID is set.
+  if (env.isSupabaseAuth) return env.isGoogleEnabled ? <SupabaseGoogleButton role={role} /> : null;
+  return <GsiGoogleButton role={role} />;
+}
+
+function SupabaseGoogleButton({ role }: { role: SignupRole }) {
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  return (
+    <div>
+      <Button type="button" variant="outline" className="w-full" loading={busy}
+        onClick={() => { setBusy(true); setError(null); supabaseGoogleRedirect(role).catch((e) => { setError(e); setBusy(false); }); }}>
+        Continue with Google
+      </Button>
+      {error != null && <p role="alert" className="mt-2 text-sm text-danger">{describeAuthError(error)}</p>}
+    </div>
+  );
+}
+
+function GsiGoogleButton({ role = "buyer" }: { role?: SignupRole }) {
   const ref = useRef<HTMLDivElement>(null);
   const login = useGoogleLogin();
   const [ready, setReady] = useState(false);

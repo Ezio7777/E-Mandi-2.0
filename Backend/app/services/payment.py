@@ -11,6 +11,7 @@ Security properties
 """
 import uuid
 from collections.abc import Awaitable
+from datetime import timedelta
 from typing import Any
 
 from sqlalchemy import select
@@ -42,6 +43,8 @@ from app.utils.time import utcnow
 
 log = get_logger(__name__)
 MAX_PAYMENTS_PER_ORDER = 5
+ABANDONED_AFTER_SECONDS = 60  # a CREATED payment with no provider order this old was lost to a crash
+OPEN_DISPUTE = [DisputeStatus.OPEN, DisputeStatus.UNDER_REVIEW, DisputeStatus.EVIDENCE_REQUESTED, DisputeStatus.REFUND_REQUIRED]
 OPEN_REFUND = [RefundStatus.REQUESTED, RefundStatus.PROCESSING]
 COUNTED_REFUND = [RefundStatus.REQUESTED, RefundStatus.PROCESSING, RefundStatus.COMPLETED]
 PAID_LIKE = {PaymentStatus.SUCCESS, PaymentStatus.REFUND_REQUESTED, PaymentStatus.REFUNDED}
@@ -103,6 +106,13 @@ class PaymentService:
             if o.reservation_expires_at and o.reservation_expires_at < utcnow():
                 raise ConflictError("The reservation has expired; please place the order again")
             active = await self.payments.active_for_order(o.id)
+            if (active is not None and active.status == PaymentStatus.CREATED and active.provider_order_id.startswith("pending:")
+                    and utcnow() - active.created_at > timedelta(seconds=ABANDONED_AFTER_SECONDS)):
+                # the process died between "payment row committed" and "provider order created": retire it, start fresh
+                active.status, active.failure_reason = PaymentStatus.FAILED, "abandoned"
+                self.audit.record(action="payment.failed", entity_type="payment", entity_id=active.id, actor=SYSTEM_ACTOR,
+                                  metadata={"reason": "abandoned"}, previous_state={"status": "CREATED"}, new_state={"status": "FAILED"})
+                active = None
             if active is not None:  # never run two open payments for one order
                 return to_out(active, [], self.provider, include_checkout=True), False
             if await self.payments.count_for_order(o.id) >= MAX_PAYMENTS_PER_ORDER:
@@ -118,7 +128,7 @@ class PaymentService:
         try:  # provider call happens OUTSIDE any DB transaction/lock
             po = await self.provider.create_order(amount_paise=amount, currency=currency, receipt=str(pid),
                                                   notes={"payment_id": str(pid), "order_id": str(oid)})
-        except ProviderError:
+        except Exception:  # ProviderError or anything unexpected: never leave a CREATED payment blocking the order
             async with transactional(self.session):
                 p = must(await self.payments.get_for_update(pid))
                 p.status, p.failure_reason = PaymentStatus.FAILED, "provider_error"
@@ -168,6 +178,10 @@ class PaymentService:
             if ev_row.processed_at is not None:  # concurrent delivery of the same event finished first
                 return "duplicate"
             outcome = await self._apply(ev, ev_row, post)
+            if outcome == "unmatched" and ev.type.startswith("refund."):
+                # The refund id is saved AFTER the provider call returns, so its webhook can arrive first. Leave the event
+                # unprocessed: the provider's redelivery or the recovery sweeper applies it once the refund id is stored.
+                return outcome
             ev_row.processed_at = utcnow()
             ev_row.payload = {**ev_row.payload, "outcome": outcome}
         for step in post:  # provider calls only after the commit
@@ -276,8 +290,9 @@ class PaymentService:
         if done >= p.amount_paise:
             assert_transition(PAYMENT_TRANSITIONS, p.status, PaymentStatus.REFUNDED)
             p.status = PaymentStatus.REFUNDED
-            await self.orders.apply_refunded_locked(order)
-            if r.dispute_id:
+            # A duplicate payment's auto-refund must not flip an order whose real payment is still held.
+            if await self.payments.other_success_for_order(order.id, p.id) is None:
+                await self.orders.apply_refunded_locked(order)
                 await self._resolve_dispute_after_refund(r, order)
         elif not await self.payments.refund_total(p.id, OPEN_REFUND) and p.status == PaymentStatus.REFUND_REQUESTED:
             p.status = PaymentStatus.SUCCESS  # partial refund finished and nothing else is in flight
@@ -288,15 +303,20 @@ class PaymentService:
 
     async def _resolve_dispute_after_refund(self, r: Refund, order) -> None:
         """Lock order: order -> payment -> dispute (the same order DisputeService uses)."""
-        d = await self.session.get(Dispute, r.dispute_id, with_for_update=True, populate_existing=True)
-        if d is None or d.status != DisputeStatus.REFUND_REQUIRED:
+        if r.dispute_id:
+            d = await self.session.get(Dispute, r.dispute_id, with_for_update=True, populate_existing=True)
+        else:  # a manual admin refund on a disputed order must not strand its dispute
+            d = await self.session.scalar(select(Dispute).where(Dispute.order_id == order.id, Dispute.status.in_(OPEN_DISPUTE))
+                                          .with_for_update().execution_options(populate_existing=True).limit(1))
+        if d is None or d.status not in OPEN_DISPUTE:
             return
+        prev_status = d.status
         assert_transition(DISPUTE_TRANSITIONS, d.status, DisputeStatus.RESOLVED)
         d.status, d.resolved_at = DisputeStatus.RESOLVED, utcnow()
         d.resolution = f"{d.resolution or ''} Refund completed.".strip()
         self.audit.record(action="dispute.resolved", entity_type="dispute", entity_id=d.id, actor=SYSTEM_ACTOR,
                           metadata={"via": "refund_completed", "refund_id": str(r.id)},
-                          previous_state={"status": "REFUND_REQUIRED"}, new_state={"status": "RESOLVED"})
+                          previous_state={"status": prev_status.value}, new_state={"status": "RESOLVED"})
         for uid in (order.buyer_id, order.farmer_id):
             self.notify.add(uid, NotificationType.DISPUTE_UPDATED, "Dispute resolved", f"Dispute {str(d.id)[:8]} is resolved: the refund was completed.",
                             {"dispute_id": str(d.id)})
@@ -364,8 +384,10 @@ class PaymentService:
             order = must(await self.order_repo.get_for_update(p.order_id))  # type: ignore[union-attr]
             p = await self.payments.get_for_update(p.id)  # type: ignore[union-attr]
             r = await self.payments.get_refund(refund_id)  # type: ignore[assignment]
-            r.provider_refund_id, r.status = pr.provider_refund_id, RefundStatus.PROCESSING  # type: ignore[union-attr]
-            if pr.status == "processed":
+            r.provider_refund_id = pr.provider_refund_id  # type: ignore[union-attr]
+            if r.status == RefundStatus.REQUESTED:  # a webhook may already have completed/failed it: never move it backwards
+                r.status = RefundStatus.PROCESSING  # type: ignore[union-attr]
+            if pr.status == "processed" and r.status in {RefundStatus.REQUESTED, RefundStatus.PROCESSING}:
                 await self._complete_refund(r, p, order)  # type: ignore[arg-type]
 
     # ------------------------------------------------------------------ demo (mock provider only)

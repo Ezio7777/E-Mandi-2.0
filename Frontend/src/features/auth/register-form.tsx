@@ -23,6 +23,15 @@ export function RegisterForm() {
   const { register, handleSubmit, setValue, setError, control, formState: { errors } } = useForm<RegisterValues>({ resolver: zodResolver(registerSchema) });
   const role = useWatch({ control, name: "role" });
 
+  if (reg.data && "confirmEmail" in reg.data) {
+    return (
+      <div role="status" className="space-y-2 rounded-lg border bg-muted/40 p-4 text-sm">
+        <p className="font-semibold">Check your email</p>
+        <p className="text-muted-foreground">We sent you a confirmation link. Open it on this device to finish creating your account.</p>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-5">
       <form

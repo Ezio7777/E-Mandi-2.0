@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 
 from app.core.config import get_settings
+from app.core.db_url import build_connection
 
 _engine: AsyncEngine | None = None
 _sessionmaker: async_sessionmaker[AsyncSession] | None = None
@@ -14,8 +15,10 @@ def get_engine() -> AsyncEngine:
     global _engine
     if _engine is None:
         s = get_settings()
-        _engine = create_async_engine(s.DATABASE_URL, pool_size=s.DB_POOL_SIZE,
-                                      max_overflow=s.DB_MAX_OVERFLOW, pool_pre_ping=True)
+        conn = build_connection(s)
+        # pool_recycle: poolers and cloud Postgres close idle server connections; recycle before they do.
+        _engine = create_async_engine(conn.url, pool_size=s.DB_POOL_SIZE, max_overflow=s.DB_MAX_OVERFLOW,
+                                      pool_pre_ping=True, pool_recycle=1800, connect_args=conn.connect_args)
     return _engine
 
 

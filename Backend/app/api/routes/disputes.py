@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Query
 
 from app.api.routes.payments import get_payment_service
 from app.core.dependencies import CurrentUser, RequestContextDep, SessionDep, SettingsDep, forbid_demo, require_roles
+from app.core.errors import DomainValidationError
 from app.core.rate_limit import rate_limit
 from app.models.enums import DisputeStatus, UserRole
 from app.schemas.common import Envelope
@@ -77,7 +78,10 @@ async def refund(dispute_id: uuid.UUID, body: DisputeRefundIn, admin: CurrentUse
                  ctx: RequestContextDep):
     """Issues the refund for a REFUND_REQUIRED dispute through the payment flow; full refund auto-resolves the dispute."""
     payment_id, did = await svc.refund_target(admin, dispute_id)
-    paise = rupees_to_paise(Decimal(str(body.amount))) if body.amount is not None else None
+    try:
+        paise = rupees_to_paise(Decimal(str(body.amount))) if body.amount is not None else None
+    except ValueError as exc:  # more than 2 decimals / non-positive: a client error, not a 500
+        raise DomainValidationError(str(exc)) from exc
     await payments.request_refund(admin, payment_id, paise, body.reason or f"Dispute {str(did)[:8]} resolved in buyer's favour", ctx, dispute_id=did)
     return Envelope(data=await svc.view(admin, dispute_id))
 

@@ -22,6 +22,9 @@ class UserRepository:
     async def get_by_google_sub(self, sub: str) -> User | None:
         return await self.session.scalar(select(User).where(User.google_sub == sub))
 
+    async def get_by_auth_user_id(self, auth_user_id: uuid.UUID) -> User | None:
+        return await self.session.scalar(select(User).where(User.auth_user_id == auth_user_id))
+
     async def add(self, user: User) -> User:
         self.session.add(user)
         await self.session.flush()

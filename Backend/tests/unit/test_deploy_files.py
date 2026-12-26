@@ -33,6 +33,9 @@ def test_env_example_loads_into_settings(monkeypatch):
         if k in Settings.model_fields:
             monkeypatch.setenv(k, v)
     monkeypatch.setenv("JWT_SECRET", "x" * 40)
+    monkeypatch.setenv("PAYMENT_KEY_ID", "rzp_live_x")  # secrets are blank in the template; supply the ones razorpay requires
+    monkeypatch.setenv("PAYMENT_KEY_SECRET", "x")
+    monkeypatch.setenv("PAYMENT_WEBHOOK_SECRET", "x")
     monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:realpw@db/x")
     s = Settings(_env_file=None)
     assert s.is_production and "*" not in s.cors_origins_list

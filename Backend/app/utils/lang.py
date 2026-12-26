@@ -6,7 +6,7 @@ from app.utils.crops import normalize_text
 
 SUPPORTED = ("en", "hi", "kn")
 LANG_NAMES = {"en": "English", "hi": "Hindi", "kn": "Kannada"}
-_HI_ROMAN = {"bhav", "bhaav", "kya", "aaj", "aj", "mein", "me", "ka", "ki", "ke", "hai", "hain", "kitna", "kitne", "kaise", "mera",
+_HI_ROMAN = {"bhav", "bhaav", "kya", "aaj", "aj", "mein", "ka", "ki", "ke", "hai", "hain", "kitna", "kitne", "kaise", "mera",
              "meri", "mere", "bhai", "tamatar", "pyaz", "aloo", "bech", "bechu", "bechna", "daam", "kimat", "batao", "bataiye",
              "chahiye", "nahi", "kal", "pichhle", "hafte", "mahine", "abhi", "kharid", "kharidna", "mujhe", "kahan"}
 _KN_ROMAN = {"beku", "eshtu", "bele", "ide", "yaava", "nanage", "ittu", "illi", "yelli", "inna", "indu", "nimma", "nanna",

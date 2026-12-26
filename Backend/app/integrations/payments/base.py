@@ -60,7 +60,7 @@ def verify_hmac(secret: str, body: bytes, signature: str | None) -> bool:
     """Constant-time check. An unset secret FAILS CLOSED (never accept unsigned/any-signed webhooks)."""
     if not secret or not signature:
         return False
-    return hmac.compare_digest(hmac_hex(secret, body), signature.strip().lower())
+    return hmac.compare_digest(hmac_hex(secret, body).encode(), signature.strip().lower().encode())  # bytes: non-ASCII headers cannot raise
 
 
 def parse_razorpay_shape(raw_body: bytes, header_event_id: str | None) -> WebhookEvent | None:

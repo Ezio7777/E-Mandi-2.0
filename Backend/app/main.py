@@ -46,8 +46,8 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware, allow_origins=s.cors_origins_list, allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Request-ID"],
-        expose_headers=["X-Request-ID", "Retry-After"],
+        allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Request-ID", "Last-Event-ID"],
+        expose_headers=["X-Request-ID", "Retry-After", "Idempotency-Replayed"],
     )
     app.add_middleware(RequestIDMiddleware)
     app.add_middleware(MaxBodySizeMiddleware, max_bytes=s.MAX_REQUEST_BYTES)  # outermost: rejects before anything reads the body

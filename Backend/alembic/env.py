@@ -5,6 +5,7 @@ from logging.config import fileConfig
 import app.models  # noqa: F401  (registers all tables on Base.metadata)
 from alembic import context
 from app.core.config import get_settings
+from app.core.db_url import build_connection
 from app.models.base import Base
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
@@ -14,7 +15,8 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 target_metadata = Base.metadata
-config.set_main_option("sqlalchemy.url", get_settings().DATABASE_URL.replace("%", "%%"))
+_conn = build_connection(get_settings(), direct=True)  # DIRECT_DATABASE_URL when set (never the transaction pooler)
+config.set_main_option("sqlalchemy.url", _conn.url.replace("%", "%%"))
 
 
 def run_migrations_offline() -> None:
@@ -32,7 +34,7 @@ def _do_run(connection: Connection) -> None:
 
 async def run_migrations_online() -> None:
     engine = async_engine_from_config(config.get_section(config.config_ini_section, {}),
-                                      prefix="sqlalchemy.", poolclass=pool.NullPool)
+                                      prefix="sqlalchemy.", poolclass=pool.NullPool, connect_args=_conn.connect_args)
     async with engine.connect() as conn:
         await conn.run_sync(_do_run)
     await engine.dispose()

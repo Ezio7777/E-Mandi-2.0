@@ -8,9 +8,9 @@ from redis.asyncio import Redis
 
 from app.core.config import get_settings
 from app.core.logging import configure_logging, get_logger
-from app.integrations.aws.s3 import S3Storage
 from app.integrations.gemini.text import GeminiTextLLM
 from app.integrations.openai.text import OpenAITextLLM
+from app.integrations.storage import build_storage
 from app.services.embedding import build_embedding_provider
 from app.services.grading import build_graders
 from app.workers.analytics_jobs import refresh_analytics_job
@@ -40,7 +40,7 @@ async def on_startup(ctx: dict[str, Any]) -> None:
     s = get_settings()
     configure_logging(s.LOG_LEVEL, json_logs=s.ENVIRONMENT != "development")
     ctx["settings"] = s
-    ctx["storage"] = S3Storage(s)
+    ctx["storage"] = build_storage(s)
     ctx["embedder"] = build_embedding_provider(s)
     ctx["graders"] = build_graders(s)
     ctx["llms"] = [GeminiTextLLM(s), OpenAITextLLM(s)]

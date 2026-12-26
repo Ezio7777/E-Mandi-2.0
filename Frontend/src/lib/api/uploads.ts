@@ -20,9 +20,12 @@ export function uploadToS3(
   if (env.demoMode) return simulateUpload(onProgress, signal);
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    const isPost = Boolean(init.fields);
+    const isPost = init.method ? init.method.toUpperCase() === "POST" : Boolean(init.fields);
     xhr.open(isPost ? "POST" : "PUT", init.uploadUrl);
-    if (!isPost) xhr.setRequestHeader("Content-Type", file.type);
+    if (!isPost) {
+      const hdrs = init.headers ?? { "Content-Type": file.type };
+      Object.entries(hdrs).forEach(([k, v]) => xhr.setRequestHeader(k, v));
+    }
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.round((e.loaded / e.total) * 100));
     xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(`Upload failed (${xhr.status})`)));
     xhr.onerror = () => reject(new Error("Upload failed. Check your connection."));

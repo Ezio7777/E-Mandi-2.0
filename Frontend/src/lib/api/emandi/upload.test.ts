@@ -33,6 +33,16 @@ describe("uploadToS3 (XHR)", () => {
     expect([...(x.body as FormData).keys()]).toEqual(["key", "policy", "x-amz-signature", "file"]);
   });
 
+  it("PUTs the raw file with the signed headers for Supabase-style targets (no multipart, no Authorization)", async () => {
+    const p = make().uploadToS3({ url: "https://x.supabase.co/storage/v1/object/upload/sign/b/k.jpg?token=T", fields: {}, method: "PUT", headers: { "Content-Type": "image/jpeg" } }, file);
+    const x = FakeXHR.last;
+    x.finish(200);
+    await p;
+    expect(x.method).toBe("PUT");
+    expect(x.headers).toEqual({ "Content-Type": "image/jpeg" });
+    expect(x.body).toBe(file);
+  });
+
   it("reports real byte progress (capped at 99) and 100 only after storage accepts", async () => {
     const seen: number[] = [];
     const p = make().uploadToS3(target, file, { onProgress: (n) => seen.push(n) });
@@ -86,5 +96,27 @@ describe("images.upload", () => {
     expect(calls[1]?.body).toEqual({ uploadToken: "tok" });
     expect(Object.keys(inst?.headers ?? { x: 1 })).toEqual([]);
     expect(seen).toEqual([50, 100]);
+  });
+});
+
+describe("auth.bootstrap (Supabase session exchange)", () => {
+  const tokens = { accessToken: "AT2", refreshToken: "RT2", expiresIn: 900, tokenType: "bearer", isDemo: false, user: { id: "u1", role: "FARMER" } };
+  it("posts the Supabase token without an Authorization header and stores the app session", async () => {
+    const seen: { url: string; body: unknown; auth?: string }[] = [];
+    const fetchImpl = vi.fn(async (u: RequestInfo | URL, init?: RequestInit) => {
+      seen.push({ url: String(u), body: JSON.parse(String(init?.body)), auth: (init?.headers as Record<string, string> | undefined)?.Authorization });
+      return new Response(JSON.stringify({ data: tokens, meta: null }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }) as unknown as typeof fetch;
+    const storage = new MemoryTokenStorage();
+    const c = new EMandiClient({ baseUrl: "https://api.test", storage, fetchImpl });
+    await c.auth.bootstrap("sb-token", { role: "FARMER" });
+    expect(seen[0]).toMatchObject({ url: "https://api.test/api/v1/auth/session/bootstrap", body: { accessToken: "sb-token", role: "FARMER" }, auth: undefined });
+    expect(storage.get()?.accessToken).toBe("AT2");
+  });
+
+  it("surfaces role_required (409) so the UI can ask for a role", async () => {
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ error: { code: "role_required", message: "Choose" } }), { status: 409, headers: { "Content-Type": "application/json" } })) as unknown as typeof fetch;
+    const c = new EMandiClient({ baseUrl: "https://api.test", storage: new MemoryTokenStorage(), fetchImpl });
+    await expect(c.auth.bootstrap("sb-token")).rejects.toMatchObject({ status: 409, code: "role_required" });
   });
 });

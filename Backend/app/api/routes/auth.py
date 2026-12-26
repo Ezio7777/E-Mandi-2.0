@@ -11,11 +11,14 @@ from app.core.dependencies import (
     SettingsDep,
     get_google_verifier,
     get_otp_sender,
+    get_supabase_verifier,
 )
 from app.core.rate_limit import rate_limit
 from app.integrations.google.oidc import GoogleIdentityVerifier
 from app.integrations.sms import OTPSender
+from app.integrations.supabase.auth import SupabaseIdentityVerifier
 from app.schemas.auth import (
+    AuthConfigOut,
     GoogleLoginRequest,
     LoginRequest,
     OtpChallengeOut,
@@ -23,6 +26,7 @@ from app.schemas.auth import (
     OtpVerifyRequest,
     RefreshRequest,
     RegisterRequest,
+    SessionBootstrapRequest,
     TokenResponse,
 )
 from app.schemas.common import Envelope
@@ -33,8 +37,9 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 def get_auth_service(session: SessionDep, settings: SettingsDep, redis: RedisDep,
                      google: Annotated[GoogleIdentityVerifier, Depends(get_google_verifier)],
-                     otp: Annotated[OTPSender, Depends(get_otp_sender)]) -> AuthService:
-    return AuthService(session, settings, redis=redis, google=google, otp_sender=otp)
+                     otp: Annotated[OTPSender, Depends(get_otp_sender)],
+                     supabase: Annotated[SupabaseIdentityVerifier, Depends(get_supabase_verifier)]) -> AuthService:
+    return AuthService(session, settings, redis=redis, google=google, otp_sender=otp, supabase=supabase)
 
 
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
@@ -75,6 +80,18 @@ async def otp_verify(body: OtpVerifyRequest, svc: AuthServiceDep, ctx: RequestCo
              dependencies=[Depends(rate_limit("google", 20, 60))])
 async def google_login(body: GoogleLoginRequest, svc: AuthServiceDep, ctx: RequestContextDep):
     return token_response(await svc.login_google(body.credential, body.role, ctx))
+
+
+@router.post("/session/bootstrap", response_model=Envelope[TokenResponse],
+             dependencies=[Depends(rate_limit("bootstrap", 20, 60))])
+async def session_bootstrap(body: SessionBootstrapRequest, svc: AuthServiceDep, ctx: RequestContextDep):
+    return token_response(await svc.bootstrap_supabase(body.access_token, body.role, body.full_name, ctx))
+
+
+@router.get("/config", response_model=Envelope[AuthConfigOut])
+async def auth_config(settings: SettingsDep):
+    """Public: lets the client decide which sign-in options to render."""
+    return Envelope(data=AuthConfigOut(auth_provider=settings.AUTH_PROVIDER, google_enabled=bool(settings.GOOGLE_CLIENT_ID)))
 
 
 @router.post("/refresh", response_model=Envelope[TokenResponse],

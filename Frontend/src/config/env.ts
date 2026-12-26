@@ -9,6 +9,8 @@ const schema = z.object({
   NEXT_PUBLIC_WS_URL: z.preprocess(blank, z.string().url().optional()),
   NEXT_PUBLIC_GOOGLE_CLIENT_ID: z.preprocess(blank, z.string().optional()),
   NEXT_PUBLIC_PAYMENT_PUBLIC_KEY: z.preprocess(blank, z.string().optional()),
+  NEXT_PUBLIC_SUPABASE_URL: z.preprocess(blank, z.string().url().optional()),
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: z.preprocess(blank, z.string().optional()),
   NEXT_PUBLIC_APP_ENV: z.enum(["development", "staging", "production"]).default("development"),
 });
 
@@ -19,6 +21,8 @@ const parsed = schema.safeParse({
   NEXT_PUBLIC_WS_URL: process.env.NEXT_PUBLIC_WS_URL,
   NEXT_PUBLIC_GOOGLE_CLIENT_ID: process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID,
   NEXT_PUBLIC_PAYMENT_PUBLIC_KEY: process.env.NEXT_PUBLIC_PAYMENT_PUBLIC_KEY,
+  NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
   NEXT_PUBLIC_APP_ENV: process.env.NEXT_PUBLIC_APP_ENV,
 });
 
@@ -31,7 +35,7 @@ const data = parsed.success
   ? parsed.data
   : {
       NEXT_PUBLIC_API_URL: undefined, NEXT_PUBLIC_DEMO_MODE: undefined, NEXT_PUBLIC_WS_URL: undefined,
-      NEXT_PUBLIC_GOOGLE_CLIENT_ID: undefined, NEXT_PUBLIC_PAYMENT_PUBLIC_KEY: undefined, NEXT_PUBLIC_APP_ENV: "development" as const,
+      NEXT_PUBLIC_GOOGLE_CLIENT_ID: undefined, NEXT_PUBLIC_PAYMENT_PUBLIC_KEY: undefined, NEXT_PUBLIC_SUPABASE_URL: undefined, NEXT_PUBLIC_SUPABASE_ANON_KEY: undefined, NEXT_PUBLIC_APP_ENV: "development" as const,
     };
 
 /**
@@ -61,5 +65,9 @@ export const env = {
   paymentPublicKey: data.NEXT_PUBLIC_PAYMENT_PUBLIC_KEY,
   appEnv: data.NEXT_PUBLIC_APP_ENV,
   isProd: data.NEXT_PUBLIC_APP_ENV === "production",
+  supabaseUrl: data.NEXT_PUBLIC_SUPABASE_URL,
+  supabaseAnonKey: data.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+  /** Sign in through Supabase Auth (needs the backend's AUTH_PROVIDER=supabase). Off in a demo build and unless both vars are set. */
+  isSupabaseAuth: Boolean(data.NEXT_PUBLIC_SUPABASE_URL && data.NEXT_PUBLIC_SUPABASE_ANON_KEY) && !isDemoBuild,
   isGoogleEnabled: Boolean(data.NEXT_PUBLIC_GOOGLE_CLIENT_ID) && !isDemoBuild,
 } as const;

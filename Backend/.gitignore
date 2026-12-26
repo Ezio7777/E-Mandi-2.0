@@ -19,3 +19,9 @@ build/
 backups/
 pgdata/
 .DS_Store
+
+# local runtime / credential files
+dump.rdb
+*.rdb
+Oauth.json
+*.csv

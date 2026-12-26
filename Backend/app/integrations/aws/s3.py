@@ -1,6 +1,6 @@
 """Object storage abstraction. S3 is the permanent store; Postgres only holds keys + metadata."""
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol
 
@@ -20,6 +20,8 @@ SSE = {"x-amz-server-side-encryption": "AES256"}
 class PresignedPost:
     url: str
     fields: dict[str, str]
+    method: str = "POST"  # S3: multipart POST with policy fields. Supabase: signed PUT of the raw file.
+    headers: dict[str, str] = field(default_factory=dict)  # extra request headers the browser must send with the upload
 
 
 @dataclass(frozen=True)

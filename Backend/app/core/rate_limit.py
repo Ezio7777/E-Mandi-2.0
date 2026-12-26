@@ -19,15 +19,18 @@ async def check_rate_limit(redis: Redis, key: str, limit: int, window: int) -> t
     now = time.time()
     pipe = redis.pipeline()
     pipe.zremrangebyscore(key, 0, now - window)
-    pipe.zadd(key, {f"{now}:{uuid.uuid4().hex}": now})
     pipe.zcard(key)
     pipe.zrange(key, 0, 0, withscores=True)
+    _, count, oldest = await pipe.execute()
+    if count >= limit:
+        # Rejected requests are NOT recorded: a client that keeps retrying must recover once the window slides.
+        retry = int(window - (now - oldest[0][1])) + 1 if oldest else window
+        return False, max(retry, 1)
+    pipe = redis.pipeline()
+    pipe.zadd(key, {f"{now}:{uuid.uuid4().hex}": now})
     pipe.expire(key, window + 1)
-    _, _, count, oldest, _ = await pipe.execute()
-    if count <= limit:
-        return True, 0
-    retry = int(window - (now - oldest[0][1])) + 1 if oldest else window
-    return False, max(retry, 1)
+    await pipe.execute()
+    return True, 0
 
 
 def client_ip(request: Request) -> str:

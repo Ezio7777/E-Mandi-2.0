@@ -18,7 +18,8 @@ async def uploads_init(body: UploadInitIn, user: CurrentUser, svc: ImageServiceD
         listing_id=body.listing_id, filename=body.filename, content_type=body.content_type,
         size_bytes=body.size_bytes, replace_image_id=body.replace_image_id))
     return Envelope(data=UploadInitOut(upload_url=r.url, fields=r.fields, object_key=r.object_key,
-                                       upload_token=r.upload_token, expires_in=r.expires_in, max_bytes=r.max_bytes))
+                                       upload_token=r.upload_token, expires_in=r.expires_in, max_bytes=r.max_bytes,
+                                       method=r.method, headers=r.headers))
 
 
 @router.post("/confirm", response_model=Envelope[UploadedImageOut])

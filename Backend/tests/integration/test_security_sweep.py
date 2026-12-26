@@ -12,7 +12,7 @@ from tests.integration.test_listings import create
 from tests.integration.test_matching_agent import buyer, farmer, mk
 
 PUBLIC = {("POST", "/api/v1/auth/register"), ("POST", "/api/v1/auth/login"), ("POST", "/api/v1/auth/otp/request"),
-          ("POST", "/api/v1/auth/otp/verify"), ("POST", "/api/v1/auth/google"), ("POST", "/api/v1/auth/refresh"),
+          ("POST", "/api/v1/auth/otp/verify"), ("POST", "/api/v1/auth/google"), ("POST", "/api/v1/auth/session/bootstrap"), ("GET", "/api/v1/auth/config"), ("POST", "/api/v1/auth/refresh"),
           ("POST", "/api/v1/auth/logout"), ("GET", "/api/v1/auth/demo"), ("POST", "/api/v1/auth/demo"),
           ("POST", "/api/v1/auth/demo/{kind}"), ("POST", "/api/v1/payments/webhook")}
 ADMIN_ONLY = ("/api/v1/admin", "/api/v1/audit", "/api/v1/analytics")

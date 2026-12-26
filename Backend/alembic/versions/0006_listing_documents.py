@@ -53,4 +53,6 @@ def downgrade() -> None:
     op.drop_index(op.f('ix_listing_documents_sha256'), table_name='listing_documents')
     op.drop_index(op.f('ix_listing_documents_listing_id'), table_name='listing_documents')
     op.drop_table('listing_documents')
+    op.execute('DROP TYPE IF EXISTS documentstatus')
+    op.execute('DROP TYPE IF EXISTS documenttype')
     # ### end Alembic commands ###

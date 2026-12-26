@@ -60,6 +60,14 @@ export const authApi = {
       async (c) => toUiSession(await c.auth.google(credential, toSignupRole(role))),
     ),
 
+  /** Supabase access token -> app session. Throws ApiError(409, "role_required") for a brand-new identity without a role. */
+  bootstrap: (accessToken: string, extra: { role?: SignupRole; fullName?: string } = {}) =>
+    dual<AuthSessionDto>(
+      () => Promise.reject(new ApiError(501, "Supabase sign-in is not available in the offline demo.", "DEMO_UNSUPPORTED")),
+      async (c) =>
+        toUiSession(await c.auth.bootstrap(accessToken, { role: extra.role ? toSignupRole(extra.role) : undefined, fullName: extra.fullName?.trim() || undefined })),
+    ),
+
   /**
    * THE demo entry. ALWAYS offline, regardless of NEXT_PUBLIC_API_URL or whether a backend exists or is reachable:
    * there is intentionally NO live branch here (the backend's /auth/demo/* endpoints are never used), the offline-demo

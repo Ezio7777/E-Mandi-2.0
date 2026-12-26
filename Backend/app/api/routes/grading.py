@@ -3,15 +3,17 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends
 
+from app.agents.runtime import dispatch
 from app.core.config import Settings
-from app.core.dependencies import CurrentUser, RequestContextDep, SessionDep, SettingsDep, get_storage, require_roles
+from app.core.dependencies import CurrentUser, RequestContextDep, SessionDep, SettingsDep, get_job_queue, get_storage, require_roles
 from app.integrations.aws.s3 import ObjectStorage
-from app.models.enums import UserRole
+from app.models.enums import AgentName, ReviewDecision, UserRole
 from app.schemas.common import Envelope
 from app.schemas.grading import GradingResultOut, ReviewQueueItem, ReviewRequest
 from app.schemas.listing import ListingOut
 from app.services.grading import GradingService, build_graders
 from app.services.listing import ListingService
+from app.workers.queue import JobQueue
 
 router = APIRouter(prefix="/grading", tags=["grading"])
 Admin = Depends(require_roles(UserRole.ADMIN))
@@ -37,8 +39,16 @@ async def review_queue(svc: Svc):
 
 
 @router.post("/listings/{listing_id}/review", response_model=Envelope[ListingOut], dependencies=[Admin])
-async def review(listing_id: uuid.UUID, body: ReviewRequest, admin: CurrentUser, svc: Svc, ctx: RequestContextDep):
+async def review(listing_id: uuid.UUID, body: ReviewRequest, admin: CurrentUser, svc: Svc, ctx: RequestContextDep,
+                 queue: Annotated[JobQueue, Depends(get_job_queue)]):
     listing = await svc.review_listing(admin, listing_id, body, ctx)
+    if body.decision in (ReviewDecision.APPROVED, ReviewDecision.OVERRIDDEN):
+        # The price must follow the FINAL grade (the AI grade was not priced while the listing awaited review).
+        final = await svc.latest_result(listing_id)
+        if final is not None:
+            await dispatch(svc.session, queue, agent=AgentName.SMART_PRICING, job_name="price_listing_job",
+                           trigger_type="grading.reviewed", entity_type="listing", entity_id=listing_id,
+                           job_args=(str(listing_id), str(final.id)), idempotency_key=f"pricing:{final.id}")
     return Envelope(data=await ListingService(svc.session).to_out(listing))
 
 
@@ -49,7 +59,6 @@ from fastapi import status as http_status  # noqa: E402
 
 from app.api.routes.listings import get_listing_service  # noqa: E402
 from app.api.routes.pricing import latest_pricing, result_out  # noqa: E402
-from app.models.enums import AgentName  # noqa: E402
 from app.schemas.grading import GradingContractOut, GradingJobOut, GradingRequest  # noqa: E402
 from app.schemas.pricing import JobAccepted  # noqa: E402
 from app.services.agent_jobs import get_job_for_user, job_out  # noqa: E402

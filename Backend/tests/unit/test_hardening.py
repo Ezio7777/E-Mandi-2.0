@@ -9,7 +9,8 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-PROD = {"ENVIRONMENT": "production", "JWT_SECRET": "j" * 40, "DATABASE_URL": "postgresql+asyncpg://u:realpw@db/x"}
+PROD = {"ENVIRONMENT": "production", "JWT_SECRET": "j" * 40, "DATABASE_URL": "postgresql+asyncpg://u:realpw@db/x",
+        "DEMO_MODE": False, "FRONTEND_URL": "https://app.example.com", "CORS_ORIGINS": "https://app.example.com", "PAYMENT_PROVIDER": "razorpay", "PAYMENT_KEY_ID": "k", "PAYMENT_KEY_SECRET": "s", "PAYMENT_WEBHOOK_SECRET": "w"}
 
 
 def test_production_rejects_placeholder_database_password():
@@ -19,11 +20,10 @@ def test_production_rejects_placeholder_database_password():
 
 def test_production_razorpay_requires_all_three_credentials():
     with pytest.raises(ValueError, match="razorpay"):
-        Settings(**PROD, PAYMENT_PROVIDER="razorpay", PAYMENT_KEY_ID="k", PAYMENT_KEY_SECRET="", PAYMENT_WEBHOOK_SECRET="")
+        Settings(**{**PROD, "PAYMENT_KEY_SECRET": "", "PAYMENT_WEBHOOK_SECRET": ""})
     with pytest.raises(ValueError, match="razorpay"):
-        Settings(**PROD, PAYMENT_PROVIDER="razorpay", PAYMENT_KEY_ID="k", PAYMENT_KEY_SECRET="s", PAYMENT_WEBHOOK_SECRET="")
-    ok = Settings(**PROD, PAYMENT_PROVIDER="razorpay", PAYMENT_KEY_ID="k", PAYMENT_KEY_SECRET="s", PAYMENT_WEBHOOK_SECRET="w")
-    assert ok.is_production
+        Settings(**{**PROD, "PAYMENT_WEBHOOK_SECRET": ""})
+    assert Settings(**PROD).is_production
 
 
 async def _echo(request: Request) -> JSONResponse:
@@ -64,3 +64,25 @@ async def test_body_cap_ignores_non_http_scopes_and_get():
     async with AsyncClient(transport=ASGITransport(app=tiny_app()), base_url="http://t") as c:
         r = await c.get("/echo")
     assert r.status_code == 405  # reaches the router untouched
+
+
+def _prod_env(monkeypatch, **over):
+    base = {"ENVIRONMENT": "production", "JWT_SECRET": "x" * 40, "DATABASE_URL": "postgresql+asyncpg://u:realpw@db/x",
+            "DEMO_MODE": "false", "PAYMENT_PROVIDER": "razorpay", "PAYMENT_KEY_ID": "k", "PAYMENT_KEY_SECRET": "s",
+            "PAYMENT_WEBHOOK_SECRET": "w", "FRONTEND_URL": "https://app.example.com", "CORS_ORIGINS": "https://app.example.com",
+            "SMS_PROVIDER": "sns"}
+    base.update(over)
+    for k, v in base.items():
+        monkeypatch.setenv(k, v)
+
+
+def test_production_rejects_demo_mock_payments_and_insecure_origins(monkeypatch):
+    import pytest
+    from app.core.config import Settings
+    _prod_env(monkeypatch)
+    assert Settings(_env_file=None).is_production
+    for over in ({"DEMO_MODE": "true"}, {"PAYMENT_PROVIDER": "mock"}, {"CORS_ORIGINS": "http://localhost:3000"},
+                 {"FRONTEND_URL": "http://app.example.com"}):
+        _prod_env(monkeypatch, **over)
+        with pytest.raises(ValueError):
+            Settings(_env_file=None)

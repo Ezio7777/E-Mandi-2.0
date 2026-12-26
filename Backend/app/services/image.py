@@ -77,7 +77,8 @@ class ImageService:
         token = sign_token({**payload, "key": key, "ct": content_type}, typ="upload", ttl_seconds=UPLOAD_TOKEN_TTL,
                            settings=s)
         return UploadInitResponse(upload_token=token, url=post.url, fields=post.fields, object_key=key,
-                                  expires_in=s.S3_PRESIGN_EXPIRE_SECONDS, max_bytes=s.IMAGE_MAX_BYTES)
+                                  expires_in=s.S3_PRESIGN_EXPIRE_SECONDS, max_bytes=s.IMAGE_MAX_BYTES,
+                                  method=post.method, headers=post.headers)
 
     async def _fetch_validated(self, key: str, declared_ct: str) -> tuple[bytes, ImageInfo]:
         """Download + validate. On ANY failure the object is deleted so unvalidated files never linger."""

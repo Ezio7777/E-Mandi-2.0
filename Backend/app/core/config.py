@@ -1,6 +1,7 @@
 """Typed application settings, loaded only from environment variables / .env."""
 from functools import lru_cache
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -21,7 +22,10 @@ class Settings(BaseSettings):
     API_V1_PREFIX: str = "/api/v1"
 
     # Data stores
-    DATABASE_URL: str = "postgresql+asyncpg://emandi:change-me@localhost:5432/emandi"
+    DATABASE_URL: str = "postgresql+asyncpg://emandi:change-me@localhost:5432/emandi"  # runtime; Supabase: the POOLER url
+    DIRECT_DATABASE_URL: str = ""  # optional: used by Alembic only. Supabase: direct (db.<ref>.supabase.co:5432) or session pooler
+    DB_SSL: Literal["auto", "disable", "require"] = "auto"  # auto: require for *.supabase.com / *.supabase.co hosts
+    DB_POOLER: Literal["auto", "none", "session", "transaction"] = "auto"  # auto: port 6543 = transaction, supabase host on 5432 = session
     REDIS_URL: str = "redis://localhost:6379/0"
     EMBEDDING_DIM: int = 768
     EMBEDDING_PROVIDER: Literal["hash", "gemini"] = "hash"  # hash = offline lexical (dev/test); gemini = semantic
@@ -57,6 +61,17 @@ class Settings(BaseSettings):
     S3_PRESIGN_EXPIRE_SECONDS: int = 300
     S3_READ_URL_EXPIRE_SECONDS: int = 900
     S3_ENDPOINT_URL: str = ""  # optional (LocalStack/MinIO in dev)
+
+    # Object storage driver. "supabase" = Supabase Storage (free tier); "s3" = AWS S3 (the production option, see AWS_* above)
+    STORAGE_DRIVER: Literal["s3", "supabase"] = "s3"
+    SUPABASE_URL: str = ""  # https://<project-ref>.supabase.co
+    SUPABASE_SERVICE_ROLE_KEY: SecretStr = SecretStr("")  # server-side only; bypasses RLS. NEVER ship it to the browser
+    SUPABASE_STORAGE_BUCKET: str = "emandi-uploads"  # private bucket
+    # Auth: "local" = our own password/OTP/Google login only; "supabase" also accepts Supabase Auth sessions
+    # (POST /auth/session/bootstrap exchanges a Supabase access token for the app's own session).
+    AUTH_PROVIDER: Literal["local", "supabase"] = "local"
+    SUPABASE_JWT_SECRET: SecretStr = SecretStr("")  # HS256 fallback for projects not yet on asymmetric signing keys
+    SUPABASE_JWT_AUDIENCE: str = "authenticated"
     IMAGE_MAX_COUNT_PER_LISTING: int = 5
     IMAGE_MAX_BYTES: int = 5 * 1024 * 1024
     IMAGE_MIN_DIMENSION: int = 200
@@ -162,6 +177,22 @@ class Settings(BaseSettings):
                 raise ValueError("JWT_SECRET must be a random string of >= 32 chars in production")
             if self.SMS_PROVIDER == "console":
                 raise ValueError("SMS_PROVIDER=console must not be used in production (it logs OTP codes)")
+            if self.DEMO_MODE:
+                raise ValueError("DEMO_MODE must be false in production (it enables passwordless demo logins, including an admin)")
+            if self.PAYMENT_PROVIDER == "mock":
+                raise ValueError("PAYMENT_PROVIDER=mock must not be used in production (use razorpay)")
+            for name, value in (("FRONTEND_URL", self.FRONTEND_URL), *(("CORS_ORIGINS", o) for o in self.cors_origins_list)):
+                if not value.startswith("https://") or "localhost" in value or "127.0.0.1" in value:
+                    raise ValueError(f"{name} must be an https, non-localhost URL in production (got {value!r})")
+            if self.STORAGE_DRIVER == "supabase":
+                if not self.SUPABASE_URL.startswith("https://"):
+                    raise ValueError("SUPABASE_URL must be an https URL when STORAGE_DRIVER=supabase")
+                if not self.SUPABASE_SERVICE_ROLE_KEY.get_secret_value():
+                    raise ValueError("SUPABASE_SERVICE_ROLE_KEY is required when STORAGE_DRIVER=supabase")
+            if self.AUTH_PROVIDER == "supabase" and not self.SUPABASE_URL.startswith("https://"):
+                raise ValueError("SUPABASE_URL must be an https URL when AUTH_PROVIDER=supabase")
+            if self.DB_SSL == "disable" and _is_supabase_host(self.DATABASE_URL):
+                raise ValueError("DB_SSL=disable is not allowed for a Supabase database in production")
             if "change-me" in self.DATABASE_URL:
                 raise ValueError("DATABASE_URL still contains the placeholder password in production")
             if self.PAYMENT_PROVIDER == "razorpay" and not (
@@ -171,6 +202,11 @@ class Settings(BaseSettings):
             # Dev/test convenience only. Never reachable in production (checked above).
             object.__setattr__(self, "JWT_SECRET", SecretStr("dev-only-insecure-secret-not-for-prod-0000"))
         return self
+
+
+def _is_supabase_host(url: str) -> bool:
+    host = (urlsplit(url).hostname or "").lower()
+    return host.endswith((".supabase.com", ".supabase.co"))
 
 
 @lru_cache

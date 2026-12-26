@@ -8,6 +8,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.market_report import MarketReport
+from app.utils.sql import like_escape
 
 
 class MarketRepository:
@@ -51,7 +52,7 @@ class MarketRepository:
         if crop:
             stmt = stmt.where(func.lower(MarketReport.crop) == crop.lower())
         if location:
-            stmt = stmt.where(MarketReport.location.ilike(f"%{location}%"))
+            stmt = stmt.where(MarketReport.location.ilike(f"%{like_escape(location)}%", escape="\\"))
         stmt = stmt.order_by(dist).limit(k)
         return [(r, 1.0 - float(d)) for r, d in (await self.session.execute(stmt)).all()]
 
@@ -60,7 +61,7 @@ class MarketRepository:
         if crop:
             stmt = stmt.where(func.lower(MarketReport.crop) == crop.lower())
         if location:
-            stmt = stmt.where(MarketReport.location.ilike(f"%{location}%"))
+            stmt = stmt.where(MarketReport.location.ilike(f"%{like_escape(location)}%", escape="\\"))
         return list((await self.session.scalars(stmt.order_by(MarketReport.report_date.desc()).limit(k))).all())
 
     async def get(self, report_id: uuid.UUID) -> MarketReport | None:

@@ -11,6 +11,7 @@
   * compose: deterministic multilingual templates from tool facts; polish: optional validated LLM re-phrasing
 Sensitive actions are impossible by construction: the agent has no mutating tool.
 """
+import contextlib
 import json
 from decimal import Decimal
 from typing import Any, TypedDict
@@ -179,6 +180,8 @@ class VoiceAssistantAgent:
             return {"outcome": "refused", "answer": A.fixed("ACTION_NOT_ALLOWED", lang)}
         except Exception as exc:
             log.warning("voice_tool_failed", intent=p.intent.value, error_type=type(exc).__name__)
+            with contextlib.suppress(Exception):
+                await self.tools.session.rollback()  # a DB error aborts the transaction; later bookkeeping must still work
             return {"outcome": "no_data", "answer": A.fixed("TOOL_ERROR", lang), "degraded": [*s["degraded"], "tool_error"]}
         return {"outcome": "unknown", "answer": A.fixed("UNKNOWN", lang)}
 

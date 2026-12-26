@@ -18,6 +18,7 @@ from app.utils.time import utcnow
 from app.workers.queue import JobQueue
 
 log = get_logger(__name__)
+FINAL_STATES = {AgentStatus.COMPLETED, AgentStatus.FAILED, AgentStatus.REVIEW_REQUIRED}
 
 
 @dataclass
@@ -57,6 +58,11 @@ class AgentExecutionService:
     async def get(self, execution_id: uuid.UUID) -> AgentExecution | None:
         return await self.session.get(AgentExecution, execution_id, populate_existing=True)
 
+    async def is_finished(self, execution_id: uuid.UUID) -> bool:
+        """True when the run already reached a final state. A duplicate / late job for it must not run again."""
+        ex = await self.get(execution_id)
+        return ex is not None and ex.status in FINAL_STATES
+
     async def start(self, execution_id: uuid.UUID) -> AgentExecution | None:
         async with transactional(self.session):
             ex = await self.get(execution_id)
@@ -88,7 +94,7 @@ async def dispatch(session: AsyncSession, queue: JobQueue, *, agent: AgentName, 
             agent, trigger_type, entity_type=entity_type, entity_id=entity_id, idempotency_key=idempotency_key)
     if created:
         try:
-            await queue.enqueue(job_name, *job_args, str(ex.id))
+            await queue.enqueue(job_name, *job_args, str(ex.id), job_id=str(ex.id))
         except Exception as exc:
             log.error("agent_enqueue_failed", agent=agent.value, execution_id=str(ex.id), error=str(exc))
     return ex.id
@@ -100,6 +106,10 @@ async def run_tracked(session: AsyncSession, execution_id: uuid.UUID | None, fn:
     so the job wrapper can schedule the retry."""
     svc = AgentExecutionService(session)
     if execution_id:
+        if await svc.is_finished(execution_id):  # duplicate delivery or a recovery re-enqueue of work that already finished
+            log.info("agent_run_skipped_already_finished", execution_id=str(execution_id))
+            ex = must(await svc.get(execution_id), "Agent execution")
+            return AgentOutcome(ex.status, ex.summary or "already finished", ex.provider, ex.fallback_used, list(ex.tool_calls or []))
         await svc.start(execution_id)
     try:
         outcome = await fn()

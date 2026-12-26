@@ -14,6 +14,7 @@ from typing import Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.smart_pricing.explainer import PriceExplainer, allowed_numbers
@@ -172,8 +173,12 @@ class SmartPricingAgent:
                 trend=rec.trend, scope=rec.scope, data_points=rec.data_points, is_sample=rec.is_sample, source=rec.source,
                 explanation=s["explanation"], explanation_provider=s["explanation_provider"],
                 fallback_used=s["fallback_used"], factors=factors)
-            self.session.add(res)
-            await self.session.flush()
+            try:
+                async with self.session.begin_nested():  # savepoint: a concurrent run may already have priced this grading result
+                    self.session.add(res)
+                    await self.session.flush()
+            except IntegrityError:
+                return {"outcome": "skipped"}
             prev = l.suggested_price_paise
             l.suggested_price_paise = rec.suggested_paise
             AuditService(self.session).record(

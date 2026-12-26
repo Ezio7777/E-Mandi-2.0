@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.enums import Grade, ListingStatus
 from app.models.listing import Listing
+from app.utils.sql import like_escape
 
 _GRADE_ORDER = [Grade.A, Grade.B, Grade.C, Grade.D]
 
@@ -59,7 +60,7 @@ class ListingRepository:
         if f.category:
             stmt = stmt.where(Listing.crop_category == f.category)
         if f.location:
-            stmt = stmt.where(Listing.location.ilike(f"%{f.location}%"))
+            stmt = stmt.where(Listing.location.ilike(f"%{like_escape(f.location)}%", escape="\\"))
         if f.min_price_paise is not None:
             stmt = stmt.where(Listing.base_price_paise >= f.min_price_paise)
         if f.max_price_paise is not None:

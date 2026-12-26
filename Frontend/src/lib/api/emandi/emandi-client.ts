@@ -86,7 +86,7 @@ export const newIdempotencyKey = () => (globalThis.crypto?.randomUUID?.() ?? `${
 
 export class EMandiClient {
   private storage: TokenStorage;
-  private refreshing: Promise<boolean> | null = null;
+  private refreshing: Promise<'ok' | 'lost' | 'transient'> | null = null;
   constructor(private opts: ClientOptions) { this.storage = opts.storage ?? new MemoryTokenStorage(); }
 
   private f = (...a: Parameters<typeof fetch>) => (this.opts.fetchImpl ?? fetch)(...a);
@@ -111,19 +111,21 @@ export class EMandiClient {
   }
 
   /** Single-flight refresh: concurrent 401s share one /auth/refresh call (refresh tokens are single-use). */
-  private refresh(): Promise<boolean> {
+  private refresh(): Promise<'ok' | 'lost' | 'transient'> {
     if (!this.refreshing) {
-      this.refreshing = (async () => {
+      this.refreshing = (async (): Promise<'ok' | 'lost' | 'transient'> => {
         const t = this.storage.get();
-        if (!t) return false;
+        if (!t) return 'lost';
         try {
           const res = await this.f(this.url('/auth/refresh'), {
             method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refreshToken: t.refreshToken }),
           });
-          if (!res.ok) return false;
+          // [FE PATCH] Only a definite "this refresh token is not valid" answer ends the session. A 5xx, 429 or a dropped
+          // connection must NOT sign the user out: the refresh token is still good and the next attempt can succeed.
+          if (!res.ok) return res.status === 400 || res.status === 401 || res.status === 403 ? 'lost' : 'transient';
           this.save((await res.json()).data as T.TokenResponse);
-          return true;
-        } catch { return false; }
+          return 'ok';
+        } catch { return 'transient'; }
       })().finally(() => { this.refreshing = null; });
     }
     return this.refreshing;
@@ -140,8 +142,10 @@ export class EMandiClient {
     };
     let res = await attempt();
     if (res.status === 401 && r.auth !== false && this.storage.get()) {
-      if (await this.refresh()) res = await attempt();
-      else { this.storage.set(null); this.opts.onAuthLost?.(); }
+      const outcome = await this.refresh();
+      if (outcome === 'ok') res = await attempt();
+      else if (outcome === 'lost') { this.storage.set(null); this.opts.onAuthLost?.(); }
+      else throw new ApiError(503, 'session_refresh_unavailable', 'Could not refresh your session right now. Please try again.', [], null, null); // [FE PATCH]
     }
     if (!res.ok) await this.raise(res);
     if (res.status === 204) return { data: undefined as D, meta: null, res };
@@ -159,6 +163,11 @@ export class EMandiClient {
     /** Step 2. `role`/`fullName` are only used if this phone number creates a NEW account. */
     otpVerify: async (b: T.OtpVerifyRequest) => { const r = await this.d<T.TokenResponse>('POST', '/auth/otp/verify', { body: b, auth: false }); this.save(r); return r; },
     /** `credential` = the Google Identity Services ID token (JWT) from the One Tap / Sign-in button callback. */
+    /** Supabase Auth -> app session. 409 `role_required` means: ask FARMER/BUYER, then call again with `role`. */
+    bootstrap: async (accessToken: string, extra: { role?: 'FARMER' | 'BUYER'; fullName?: string } = {}) => {
+      const r = await this.d<T.TokenResponse>('POST', '/auth/session/bootstrap', { body: { accessToken, ...extra }, auth: false }); this.save(r); return r;
+    },
+    config: () => this.d<{ authProvider: 'local' | 'supabase'; googleEnabled: boolean }>('GET', '/auth/config', { auth: false }),
     google: async (credential: string, role: 'FARMER' | 'BUYER' = 'BUYER') => {
       const r = await this.d<T.TokenResponse>('POST', '/auth/google', { body: { credential, role }, auth: false }); this.save(r); return r;
     },
@@ -178,19 +187,24 @@ export class EMandiClient {
    * POST the file straight to S3 with the presigned fields. Fields MUST precede `file`; do NOT send our Authorization header to S3.
    * [FE PATCH] Implemented with XMLHttpRequest (not fetch) so callers get real upload progress. Same wire format as before.
    */
-  uploadToS3(target: { url: string; fields: Record<string, string> }, file: Blob, opts: UploadOptions = {}): Promise<void> {
+  uploadToS3(target: { url: string; fields: Record<string, string>; method?: string; headers?: Record<string, string> }, file: Blob, opts: UploadOptions = {}): Promise<void> {
     return new Promise<void>((resolve, reject) => {
       if (opts.signal?.aborted) { reject(new DOMException('Aborted', 'AbortError')); return; }
       const xhr = this.opts.xhrFactory ? this.opts.xhrFactory() : new XMLHttpRequest();
+      // Supabase Storage signed uploads are a raw PUT of the file with the given headers (no multipart fields).
+      const isPut = (target.method ?? 'POST').toUpperCase() === 'PUT';
       const fd = new FormData();
-      for (const [k, v] of Object.entries(target.fields)) fd.append(k, v);
-      fd.append('file', file);
+      if (!isPut) {
+        for (const [k, v] of Object.entries(target.fields)) fd.append(k, v);
+        fd.append('file', file);
+      }
 
       const onAbort = () => { xhr.abort(); reject(new DOMException('Aborted', 'AbortError')); };
       const cleanup = () => opts.signal?.removeEventListener('abort', onAbort);
       opts.signal?.addEventListener('abort', onAbort, { once: true });
 
-      xhr.open('POST', target.url);          // no Authorization header, ever
+      xhr.open(isPut ? 'PUT' : 'POST', target.url);          // no Authorization header, ever
+      if (isPut) for (const [k, v] of Object.entries(target.headers ?? {})) xhr.setRequestHeader(k, v);
       xhr.upload.onprogress = (e) => {
         if (e.lengthComputable && e.total > 0) opts.onProgress?.(Math.min(99, Math.round((e.loaded / e.total) * 100)));
       };
@@ -201,7 +215,7 @@ export class EMandiClient {
       };
       xhr.onerror = () => { cleanup(); reject(new ApiError(0, 'network_error', 'Upload failed. Check your connection and try again.')); };
       xhr.ontimeout = () => { cleanup(); reject(new ApiError(0, 'network_error', 'Upload timed out. Try again.')); };
-      xhr.send(fd);
+      xhr.send(isPut ? file : fd);
     });
   }
 
@@ -278,7 +292,7 @@ export class EMandiClient {
   };
   market = {
     prices: (q: { crop?: string; location?: string; days?: number; limit?: number } = {}) => this.d<T.MarketReportOut[]>('GET', '/market/prices', { query: q }),
-    latest: (crop: string, location?: string) => this.d<T.MarketReportOut[]>('GET', '/market/latest', { query: { crop, location } }),
+    latest: (crop: string, location?: string) => this.d<T.MarketReportOut>('GET', '/market/latest', { query: { crop, location } }),
     search: (q: string, o: { k?: number; crop?: string; location?: string } = {}) => this.d<T.MarketSearchOut>('GET', '/market/search', { query: { q, ...o } }),
     priceRecommendation: (q: { crop: string; location?: string; grade?: T.Grade; quantity_kg?: number }) => this.d<T.PricingOut>('GET', '/market/price-recommendation', { query: q }),
   };

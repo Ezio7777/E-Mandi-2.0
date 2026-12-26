@@ -74,6 +74,17 @@ class GoogleLoginRequest(CamelModel):
     role: SelfServiceRole = "BUYER"  # only used when a NEW account is created
 
 
+class SessionBootstrapRequest(CamelModel):
+    access_token: str = Field(min_length=20, max_length=8192)
+    role: SelfServiceRole | None = None  # required only the first time (new account); ignored for existing identities
+    full_name: str | None = Field(None, max_length=200)
+
+
+class AuthConfigOut(CamelModel):
+    auth_provider: Literal["local", "supabase"]
+    google_enabled: bool
+
+
 class RefreshRequest(CamelModel):
     refresh_token: str = Field(min_length=20, max_length=256)
 

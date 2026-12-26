@@ -278,3 +278,14 @@ async def test_otp_request_surfaces_delivery_failure_as_503_without_leaking(app_
     app_ctx.dependency_overrides[get_otp_sender] = lambda: Failing()
     r = await client.post("/api/v1/auth/otp/request", json={"phone": "+919876543210"})
     assert r.status_code == 503 and r.json()["error"]["code"] == "otp_delivery_failed"
+
+
+async def test_otp_login_to_a_preregistered_unverified_phone_drops_the_squatters_password(app_ctx, client):
+    """Phase 0: someone registers a victim's phone with their own password; the victim's OTP login must not hand over that account."""
+    phone = "+919876500001"
+    squat = {**REG, "email": "squatter@example.com", "phone": phone}
+    assert (await client.post(f"{A}/register", json=squat)).status_code == 201
+    cid = (await client.post(f"{A}/otp/request", json={"phone": phone})).json()["data"]["challenge_id"]
+    code = app_ctx.state.fake_otp.codes[phone]
+    assert (await client.post(f"{A}/otp/verify", json={"challenge_id": cid, "code": code})).status_code == 200
+    assert (await client.post(f"{A}/login", json={"email": squat["email"], "password": squat["password"]})).status_code == 401

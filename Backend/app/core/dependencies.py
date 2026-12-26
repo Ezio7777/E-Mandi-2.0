@@ -32,6 +32,7 @@ from app.core.rate_limit import client_ip  # noqa: E402
 from app.core.security import AccessClaims, decode_access_token  # noqa: E402
 from app.integrations.google.oidc import GoogleIdentityVerifier, GoogleOIDCVerifier  # noqa: E402
 from app.integrations.sms import OTPSender, build_otp_sender  # noqa: E402
+from app.integrations.supabase.auth import SupabaseIdentityVerifier, SupabaseTokenVerifier  # noqa: E402
 from app.models.enums import UserRole  # noqa: E402
 from app.models.user import User  # noqa: E402
 from app.repositories.session import SessionRepository  # noqa: E402
@@ -53,6 +54,14 @@ def get_google_verifier(request: Request, settings: SettingsDep) -> GoogleIdenti
     if verifier is None:
         verifier = GoogleOIDCVerifier(settings.GOOGLE_CLIENT_ID)
         request.app.state.google_verifier = verifier  # cache JWKS across requests
+    return verifier
+
+
+def get_supabase_verifier(request: Request, settings: SettingsDep) -> SupabaseIdentityVerifier:
+    verifier = getattr(request.app.state, "supabase_verifier", None)
+    if verifier is None:
+        verifier = SupabaseTokenVerifier(settings)
+        request.app.state.supabase_verifier = verifier  # cache JWKS across requests
     return verifier
 
 
@@ -116,13 +125,14 @@ _ = Header  # (kept for Idempotency-Key dependency added with orders/payments)
 # Storage dependencies (Stage 6)
 # ---------------------------------------------------------------------------------------------
 from app.integrations.aws.image_url_resolver import ImageUrlResolver, build_resolver  # noqa: E402
-from app.integrations.aws.s3 import ObjectStorage, S3Storage  # noqa: E402
+from app.integrations.aws.s3 import ObjectStorage  # noqa: E402
+from app.integrations.storage import build_storage  # noqa: E402
 
 
 def get_storage(request: Request, settings: SettingsDep) -> ObjectStorage:
     storage = getattr(request.app.state, "storage", None)
     if storage is None:
-        storage = S3Storage(settings)
+        storage = build_storage(settings)
         request.app.state.storage = storage  # one boto3 client per process
     return storage
 

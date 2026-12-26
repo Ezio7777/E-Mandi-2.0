@@ -31,7 +31,7 @@ async def expire_reservations_job(ctx: dict[str, Any]) -> int:
 # ---------------------------------------------------------------------------------------------
 from redis.asyncio import Redis  # noqa: E402
 
-from app.integrations.aws.s3 import S3Storage  # noqa: E402
+from app.integrations.storage import build_storage  # noqa: E402
 from app.services.recovery import HEARTBEAT_KEY, RecoveryService  # noqa: E402
 from app.workers.queue import ArqJobQueue  # noqa: E402
 
@@ -53,7 +53,7 @@ async def run_sweeper(ctx: dict[str, Any], name: str) -> dict[str, Any]:
     redis = ctx.get("redis_client") or Redis.from_url(settings.REDIS_URL, decode_responses=True)
     try:
         svc = RecoveryService(get_sessionmaker(), settings, ctx.get("queue") or ArqJobQueue(settings), redis,
-                              ctx.get("storage") or (S3Storage(settings) if name == "orphan_images" else None), ctx.get("payment_provider"))
+                              ctx.get("storage") or (build_storage(settings) if name == "orphan_images" else None), ctx.get("payment_provider"))
         try:
             result = await getattr(svc, SWEEPERS[name])()
         except Exception as exc:

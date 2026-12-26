@@ -6,7 +6,9 @@ const session = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: nav.replace }), usePathname: () => nav.pathname }));
 vi.mock("@/services/auth", () => ({ useSession: () => session.value }));
+vi.mock("@/lib/i18n", () => ({ useT: () => ({ t: (k: string) => k, locale: "en" }) }));  // ErrorState / LoadingScreen read the locale from Redux
 
+import { ApiError } from "@/lib/api/errors";
 import { RoleGuard } from "./role-guard";
 
 const farmer = { id: "1", name: "Ravi", role: "farmer" as const };
@@ -29,9 +31,18 @@ describe("RoleGuard", () => {
   });
 
   it("sends an unauthenticated visitor to login and remembers where they were going", async () => {
-    session.value = { isPending: false, isError: true, data: undefined };
+    session.value = { isPending: false, isError: true, data: undefined, error: new ApiError(401, "Not signed in", "unauthorized") };
     render(<RoleGuard role="farmer"><p>secret</p></RoleGuard>);
     await waitFor(() => expect(nav.replace).toHaveBeenCalledWith("/login?next=%2Ffarmer%2Forders"));
+    expect(screen.queryByText("secret")).not.toBeInTheDocument();
+  });
+
+  it("does NOT log the user out on a network / server error: shows a retry state instead", () => {
+    const refetch = vi.fn();
+    session.value = { isPending: false, isError: true, data: undefined, error: new ApiError(0, "Cannot reach the server.", "NETWORK"), refetch };
+    render(<RoleGuard role="farmer"><p>secret</p></RoleGuard>);
+    expect(nav.replace).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent("Cannot reach the server.");
     expect(screen.queryByText("secret")).not.toBeInTheDocument();
   });
 

@@ -65,7 +65,8 @@ describe("authApi (live)", () => {
 
   it("google: defaults a new account to BUYER, passes the chosen role otherwise", async () => {
     const { authApi } = await load();
-    fetchMock.mockResolvedValue(json(200, { data: tokens, meta: null }));
+    // a fresh Response per call: a Response body can only be read once ("Body is unusable" otherwise)
+    fetchMock.mockImplementation(() => Promise.resolve(json(200, { data: tokens, meta: null })));
     await authApi.google("x".repeat(30));
     await authApi.google("y".repeat(30), "farmer");
     expect(bodyOf(0)).toEqual({ credential: "x".repeat(30), role: "BUYER" });

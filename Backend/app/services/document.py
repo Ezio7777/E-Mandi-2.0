@@ -66,7 +66,8 @@ class DocumentService:
         token = sign_token({"purpose": PURPOSE, "uid": str(user.id), "lid": str(listing.id), "key": key, "ct": PDF,
                             "dt": req.doc_type.value, "ti": req.title}, typ="upload", ttl_seconds=UPLOAD_TOKEN_TTL, settings=s)
         return UploadInitResponse(upload_token=token, url=post.url, fields=post.fields, object_key=key,
-                                  expires_in=s.S3_PRESIGN_EXPIRE_SECONDS, max_bytes=s.DOCUMENT_MAX_BYTES)
+                                  expires_in=s.S3_PRESIGN_EXPIRE_SECONDS, max_bytes=s.DOCUMENT_MAX_BYTES,
+                                  method=post.method, headers=post.headers)
 
     async def _fetch_validated(self, key: str) -> tuple[bytes, int]:
         s = self.settings

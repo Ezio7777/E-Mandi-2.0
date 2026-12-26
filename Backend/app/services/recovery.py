@@ -166,7 +166,9 @@ class RecoveryService:
         cut = utcnow() - timedelta(seconds=self.settings.RECOVERY_WEBHOOK_AFTER_SECONDS)
         async with self.sm() as session:
             ids = (await session.scalars(select(PaymentEvent.id).where(
-                PaymentEvent.processed_at.is_(None), PaymentEvent.created_at < cut)
+                PaymentEvent.processed_at.is_(None), PaymentEvent.created_at < cut,
+                # unmatched refund events are retried for a day, not forever (other event types keep the original no-limit behaviour)
+                ~(PaymentEvent.event_type.startswith("refund.") & (PaymentEvent.created_at < utcnow() - timedelta(days=1))))
                 .order_by(PaymentEvent.created_at).limit(self.settings.RECOVERY_BATCH))).all()
         provider = self.provider or build_payment_provider(self.settings)
         out = {"applied": 0, "failed": 0}

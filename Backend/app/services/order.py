@@ -102,7 +102,7 @@ class OrderService:
         """Returns (order, created). created=False means an idempotent replay of an earlier identical request."""
         if user.role != UserRole.BUYER:
             raise ForbiddenError("Only buyers can place orders")
-        req_hash = canonical_hash({"items": sorted((str(i.listing_id), str(i.quantity_kg)) for i in data.items),
+        req_hash = canonical_hash({"items": sorted((str(i.listing_id), format(Decimal(str(i.quantity_kg)).normalize(), "f")) for i in data.items),
                                    "address": data.delivery_address, "notes": data.notes,
                                    "match": str(data.match_id) if data.match_id else None})
         async with transactional(self.session):

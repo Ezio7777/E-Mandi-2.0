@@ -161,6 +161,9 @@ class GradingService:
                                 {"listing_id": str(l.id), "grade": out.grade.value})
         return res
 
+    async def route_to_review(self, listing_id: uuid.UUID, reason: str) -> None:
+        await self._mark_failed(listing_id, reason)
+
     async def _mark_failed(self, listing_id: uuid.UUID, reason: str) -> None:
         async with transactional(self.session):
             l = await self.listings.get_for_update(listing_id)
@@ -225,11 +228,12 @@ class GradingService:
             original = ({"grade": ai.grade.value, "confidence": ai.confidence, "defect_percentage": ai.defect_percentage,
                          "reason": ai.reason, "issues": ai.issues, "provider": ai.provider.value}
                         if ai else {"status": "ai_unavailable"})
-            if req.decision == ReviewDecision.OVERRIDDEN:
-                grade = req.final_grade
+            if req.decision == ReviewDecision.OVERRIDDEN or (ai is None and req.decision == ReviewDecision.REJECTED):
+                grade = req.final_grade if req.decision == ReviewDecision.OVERRIDDEN else None
                 ai = CropGradingResult(  # manual result row keeps the audit trail uniform
-                    listing_id=l.id, image_sha256=next((i.sha256 for i in l.images), "manual"), grade=grade,
-                    confidence=1.0, defect_percentage=0.0, reason=f"Admin override: {req.reason}"[:500], issues=[],
+                    listing_id=l.id, image_sha256=next((i.sha256 for i in l.images), "manual"), grade=grade or Grade.D,
+                    confidence=1.0 if grade else 0.0, defect_percentage=0.0,
+                    reason=(f"Admin override: {req.reason}" if grade else f"Admin rejection (no AI result): {req.reason}")[:500], issues=[],
                     provider=GradingProvider.MANUAL, requires_review=False)
                 self.session.add(ai)
                 await self.session.flush()

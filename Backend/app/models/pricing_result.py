@@ -17,7 +17,8 @@ class PricingResult(Base):
 
     id: Mapped[uuid.UUID] = uuid_pk()
     listing_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("listings.id", ondelete="CASCADE"), index=True)
-    grading_result_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("crop_grading_results.id", ondelete="SET NULL"))
+    grading_result_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("crop_grading_results.id", ondelete="SET NULL"), unique=True)  # one price per grading result
     execution_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("agent_executions.id", ondelete="SET NULL"))
     suggested_paise: Mapped[int] = mapped_column(BigInteger)
     range_min_paise: Mapped[int] = mapped_column(BigInteger)

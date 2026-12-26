@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { env } from "@/config/env";
+import { ApiError } from "@/lib/api/errors";
 import { useCountdown } from "@/hooks/use-countdown";
 import { useLogin, useRequestOtp, useVerifyOtp } from "@/services/auth";
 import { useT } from "@/lib/i18n";
@@ -91,7 +92,7 @@ function OtpForm() {
       onSubmit={otpForm.handleSubmit((v) =>
         verify.mutate(
           { phone: challenge.phone, code: v.code, challengeId: challenge.challengeId, role, fullName },
-          { onError: () => setWrongCodes((n) => n + 1) },
+          { onError: (e) => { if (e instanceof ApiError && [400, 401, 422].includes(e.status)) setWrongCodes((n) => n + 1); } },
         ),
       )}
       className="space-y-4"

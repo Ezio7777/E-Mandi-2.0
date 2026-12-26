@@ -36,6 +36,10 @@ export function toAppError(e: unknown): unknown {
   }
   if (e instanceof DOMException && e.name === "AbortError") return e;
   // fetch() rejects with a TypeError on network failure; the client does not translate it.
-  if (e instanceof TypeError) return new ApiError(0, "Cannot reach the server. Check your connection and try again.", "NETWORK");
+  // Only genuine fetch failures ("Failed to fetch", "NetworkError when attempting to fetch resource", "Load failed").
+  // Any other TypeError (e.g. "Body is unusable", undefined.x inside an adapter) is a programming error: do not disguise it.
+  if (e instanceof TypeError && /fetch|network|load failed/i.test(e.message)) {
+    return new ApiError(0, "Cannot reach the server. Check your connection and try again.", "NETWORK");
+  }
   return e;
 }

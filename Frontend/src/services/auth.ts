@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { authApi, type RegisterInput, type VerifyOtpInput } from "@/lib/api";
 import { env } from "@/config/env";
+import { ApiError } from "@/lib/api/errors";
 import { isOfflineDemo, leaveOfflineDemo } from "@/lib/api/mode";
 import type { SignupRole } from "@/lib/api/adapters";
 import { queryKeys } from "@/lib/query/keys";
@@ -11,6 +12,7 @@ import { useAppDispatch } from "@/store/hooks";
 import { sessionCleared, sessionLoaded } from "@/store/slices/auth.slice";
 import { demoEnded, demoStarted } from "@/store/slices/demo.slice";
 import { tourReset } from "@/store/slices/tour.slice";
+import { dropSupabaseSession, supabasePasswordToken, supabaseSignUp } from "@/lib/supabase/client";
 import { resolveNext } from "@/utils/safe-redirect";
 import type { AuthSessionDto, Role } from "@/types";
 
@@ -30,8 +32,11 @@ export function useSession() {
         dispatch(sessionLoaded(user));
         return user;
       } catch (e) {
-        setHint(false);
-        dispatch(sessionCleared());
+        // Only a definite "not signed in" answer clears the session. A 5xx / offline blip must not log the user out.
+        if (e instanceof ApiError && e.isUnauthorized) {
+          setHint(false);
+          dispatch(sessionCleared());
+        }
         throw e;
       }
     },
@@ -54,13 +59,48 @@ function useSessionSuccess() {
   };
 }
 
+/** Supabase access token -> app session, then forget the Supabase session (we only ever keep the app's own tokens). */
+async function exchangeSupabaseToken(token: string, extra?: { role?: SignupRole; fullName?: string }): Promise<AuthSessionDto> {
+  try { return await authApi.bootstrap(token, extra); } finally { await dropSupabaseSession(); }
+}
+
 export const useLogin = () => {
   const ok = useSessionSuccess();
-  return useMutation({ mutationFn: (v: { email: string; password: string }) => authApi.login(v.email, v.password), onSuccess: (s) => ok(s) });
+  return useMutation({
+    mutationFn: async (v: { email: string; password: string }) => {
+      if (!env.isSupabaseAuth || isOfflineDemo()) return authApi.login(v.email, v.password);
+      const token = await supabasePasswordToken(v.email, v.password);
+      try { return await exchangeSupabaseToken(token); } catch (e) {
+        if (e instanceof ApiError && e.code === "role_required") throw new ApiError(404, "No account found for this email. Create one first.", "account_not_found");
+        throw e;
+      }
+    },
+    onSuccess: (s) => ok(s),
+  });
 };
+
+/** `{confirmEmail: true}` = Supabase sent a confirmation link; no session yet. */
+export type RegisterResult = AuthSessionDto | { confirmEmail: true };
 export const useRegister = () => {
   const ok = useSessionSuccess();
-  return useMutation({ mutationFn: (v: RegisterInput) => authApi.register(v), onSuccess: (s) => ok(s) });
+  return useMutation({
+    mutationFn: async (v: RegisterInput): Promise<RegisterResult> => {
+      if (!env.isSupabaseAuth || isOfflineDemo()) return authApi.register(v);
+      const r = await supabaseSignUp({ email: v.email.trim(), password: v.password, fullName: v.fullName.trim(), role: v.role });
+      if ("confirmEmail" in r) return r;
+      return exchangeSupabaseToken(r.accessToken, { role: v.role, fullName: v.fullName });
+    },
+    onSuccess: (s) => { if (!("confirmEmail" in s)) ok(s); },
+  });
+};
+
+/** Callback page / choose-role: exchange an already verified Supabase token. */
+export const useSupabaseBootstrap = () => {
+  const ok = useSessionSuccess();
+  return useMutation({
+    mutationFn: (v: { accessToken: string; role?: SignupRole; fullName?: string }) => exchangeSupabaseToken(v.accessToken, { role: v.role, fullName: v.fullName }),
+    onSuccess: (s) => ok(s),
+  });
 };
 export const useRequestOtp = () => useMutation({ mutationFn: (phone: string) => authApi.requestOtp(phone) });
 export const useVerifyOtp = () => {

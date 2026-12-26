@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  */
 const net = { fetch: vi.fn(), xhr: vi.fn(), ws: vi.fn(), es: vi.fn() };
 const liveLoaded = vi.fn();
+let liveStub: (() => unknown) | null = null; // a test may let the live client exist (still never touching the network)
 const SAVED_URL = process.env.NEXT_PUBLIC_API_URL;
 
 async function load(apiUrl: string | undefined) {
@@ -14,7 +15,7 @@ async function load(apiUrl: string | undefined) {
   vi.resetModules();
   vi.doMock("./live", () => {
     liveLoaded();
-    return { getLiveClient: () => { throw new Error("live client must not be used"); }, toAppError: (e: unknown) => e, peekLiveClient: () => null };
+    return { getLiveClient: () => { if (liveStub) return liveStub(); throw new Error("live client must not be used"); }, toAppError: (e: unknown) => e, peekLiveClient: () => null };
   });
   const [{ env }, auth, mode, client, dualMod] = await Promise.all([import("@/config/env"), import("./auth"), import("./mode"), import("./client"), import("./dual")]);
   return { env, ...auth, ...mode, ...client, ...dualMod };
@@ -23,6 +24,7 @@ async function load(apiUrl: string | undefined) {
 beforeEach(() => {
   Object.values(net).forEach((m) => m.mockReset());
   liveLoaded.mockReset();
+  liveStub = null;
   vi.stubGlobal("fetch", net.fetch);
   vi.stubGlobal("XMLHttpRequest", net.xhr);
   vi.stubGlobal("WebSocket", net.ws);
@@ -99,7 +101,8 @@ describe("a live build outside a demo session", () => {
     await m.authApi.logout(); // offline logout: local
     m.leaveOfflineDemo();
     expect(m.isOfflineDemo()).toBe(false);
+    liveStub = () => ({ isSignedIn: () => false }); // the live module is legitimately loaded now; it answers 401 locally
     await expect(m.authApi.me()).rejects.toMatchObject({ status: 401 }); // live path, no tokens: local 401, still no request
-    noNetwork();
+    for (const [n, spy] of Object.entries(net)) expect(spy, `${n} must not be touched`).not.toHaveBeenCalled();
   });
 });

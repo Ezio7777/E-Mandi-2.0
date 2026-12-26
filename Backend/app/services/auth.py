@@ -38,6 +38,7 @@ from app.core.security import (
 )
 from app.integrations.google.oidc import GoogleIdentityVerifier
 from app.integrations.sms import OTPSender
+from app.integrations.supabase.auth import SupabaseIdentityVerifier
 from app.models.enums import AuthProvider, OtpPurpose, UserRole
 from app.models.otp_challenge import OtpChallenge
 from app.models.session import Session
@@ -67,6 +68,10 @@ class DemoNotSeeded(AppError):
     status_code, code, message = 503, "demo_not_seeded", "Demo data has not been seeded"
 
 
+class RoleRequired(AppError):
+    status_code, code, message = 409, "role_required", "Choose whether you are a farmer or a buyer to finish signing up"
+
+
 class OtpInvalid(UnauthorizedError):
     code, message = "otp_invalid", "Invalid or expired code"
 
@@ -82,9 +87,10 @@ class AuthResult:
 
 class AuthService:
     def __init__(self, session: AsyncSession, settings: Settings, *, redis: Redis | None = None,
-                 google: GoogleIdentityVerifier | None = None, otp_sender: OTPSender | None = None) -> None:
+                 google: GoogleIdentityVerifier | None = None, otp_sender: OTPSender | None = None,
+                 supabase: SupabaseIdentityVerifier | None = None) -> None:
         self.session, self.settings, self.redis = session, settings, redis
-        self.google, self.otp_sender = google, otp_sender
+        self.google, self.otp_sender, self.supabase = google, otp_sender, supabase
         self.users, self.sessions, self.otps = UserRepository(session), SessionRepository(session), OtpRepository(session)
         self.audit = AuditService(session)
 
@@ -198,6 +204,11 @@ class AuthService:
                             auth_provider=AuthProvider.PHONE, phone_verified=True))
                     else:
                         self._assert_active(user)
+                        if not user.phone_verified:
+                            # The phone was typed in at registration and never proven. Whoever registered it may not own it:
+                            # drop the password and every existing session (anti pre-hijack, same rule as Google linking).
+                            user.password_hash = None
+                            await self.sessions.revoke_all_for_user(user.id, now)
                         user.phone_verified = True
                     user.last_login_at = now
                     self.audit.record(action="auth.register" if created else "auth.login", entity_type="user",
@@ -236,6 +247,51 @@ class AuthService:
             self.audit.record(action="auth.register" if created else "auth.login", entity_type="user",
                               entity_id=user.id, actor=Actor(user.id, user.role), ip=ctx.ip,
                               metadata={"method": "google"})
+            return self._issue(user, ctx)
+
+    # ---------- Supabase Auth ----------
+    async def bootstrap_supabase(self, access_token: str, role: str | None, full_name: str | None,
+                                 ctx: RequestContext) -> AuthResult:
+        """Exchange a verified Supabase access token for the app's own session (access + rotating refresh token).
+
+        Everything downstream (roles, session revocation, refresh rotation, demo flag) is unchanged. A NEW identity needs a
+        self-service role (409 role_required until the client sends one); an existing one never takes role/email from the client.
+        """
+        if self.settings.AUTH_PROVIDER != "supabase":
+            raise NotFoundError()
+        if self.supabase is None:
+            raise AppError("Supabase login is not configured")
+        ident = await self.supabase.verify(access_token)
+        await self._throttle("supabase_id", str(ident.user_id), 20, 600)
+        async with transactional(self.session):
+            user = await self.users.get_by_auth_user_id(ident.user_id)
+            created = False
+            if user is None:
+                if not ident.email_verified:
+                    raise UnauthorizedError("Verify your email to continue")
+                user = await self.users.get_by_email(ident.email)
+                if user is not None:
+                    # Link by Supabase-VERIFIED email; an unverified local account may be a pre-registration: drop password + sessions.
+                    if user.auth_user_id is not None:
+                        raise ConflictError("This email is linked to a different sign-in")
+                    if not user.email_verified:
+                        user.password_hash = None
+                        await self.sessions.revoke_all_for_user(user.id, utcnow())
+                    user.auth_user_id, user.email_verified = ident.user_id, True
+                else:
+                    if role is None:
+                        raise RoleRequired()
+                    created = True
+                    user = await self.users.add(self._new_user(
+                        email=ident.email, auth_user_id=ident.user_id,
+                        full_name=(full_name or ident.name or ident.email.split("@")[0]).strip(), role=UserRole(role),
+                        auth_provider=AuthProvider.GOOGLE if ident.provider == "google" else AuthProvider.LOCAL,
+                        email_verified=True))
+            self._assert_active(user)
+            user.last_login_at = utcnow()
+            self.audit.record(action="auth.register" if created else "auth.login", entity_type="user",
+                              entity_id=user.id, actor=Actor(user.id, user.role), ip=ctx.ip,
+                              metadata={"method": "supabase", "provider": ident.provider})
             return self._issue(user, ctx)
 
     # ---------- demo ----------

@@ -23,10 +23,12 @@ class ProfileUploadInitRequest(CamelModel):
 class UploadInitResponse(CamelModel):
     upload_token: str  # signed grant; must be echoed to /confirm
     url: str  # S3 presigned POST target
-    fields: dict[str, str]  # send ALL of these as multipart form fields BEFORE the "file" field
-    object_key: str  # S3 key the file will live under (server-generated)
+    fields: dict[str, str]  # send ALL of these as multipart form fields BEFORE the "file" field (S3 POST only)
+    object_key: str  # storage key the file will live under (server-generated)
     expires_in: int
     max_bytes: int
+    method: str = "POST"  # "POST" = multipart form with `fields` then `file` (S3). "PUT" = send the raw file as the body (Supabase)
+    headers: dict[str, str] = {}  # headers to send with the upload request (e.g. Content-Type for PUT)
 
 
 class UploadConfirmRequest(CamelModel):
@@ -68,6 +70,8 @@ class UploadInitOut(CamelModel):
     upload_token: str
     expires_in: int
     max_bytes: int
+    method: str = "POST"
+    headers: dict[str, str] = {}
 
 
 class UploadConfirmIn(CamelModel):

@@ -239,3 +239,12 @@ async def test_result_visibility(app_ctx, client, db):
     assert r.status_code == 200 and r.json()["data"]["grade"] == "A"
     assert (await client.get(f"{R}/listings/{lid}", headers=admin)).status_code == 200
     assert (await client.get(f"{R}/listings/{lid}", headers=other)).status_code == 404
+
+
+async def test_admin_can_reject_a_listing_that_has_no_ai_result(app_ctx, client, db):
+    """Phase 0: REJECTED with no AI result used to crash (500) on ai.id, so the review queue could never clear these."""
+    admin = await make_admin(db, client)
+    _, _, lid = await analyzing_listing(app_ctx, client, db, "f3@example.com", image=img_bytes(size=(350, 350)))
+    await service(app_ctx, db, G("gemini", error="timeout"), G("openai", error="timeout")).grade_listing(lid, final_attempt=True)
+    r = await client.post(f"{R}/listings/{lid}/review", json={"decision": "REJECTED", "reason": "no usable photo, rejecting"}, headers=admin)
+    assert r.status_code == 200 and r.json()["data"]["status"] == "ARCHIVED"

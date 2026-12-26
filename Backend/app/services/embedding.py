@@ -35,7 +35,9 @@ class HashEmbeddingProvider:
         for f in feats:
             h = hashlib.sha1(f.encode(), usedforsecurity=False).digest()  # feature hashing, not security
             v[int.from_bytes(h[:4], "big") % self.dim] += 1.0 if h[4] % 2 else -1.0
-        n = math.sqrt(sum(x * x for x in v)) or 1.0
+        if not any(v):  # no word characters (e.g. "??"): a zero vector makes pgvector cosine distance NaN
+            v[0] = 1.0
+        n = math.sqrt(sum(x * x for x in v))
         return [x / n for x in v]
 
     async def embed_documents(self, texts: list[str]) -> list[list[float]]:

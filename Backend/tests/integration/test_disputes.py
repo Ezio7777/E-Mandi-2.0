@@ -308,3 +308,28 @@ async def test_dispute_driven_full_refund_restocks_inventory(app_ctx, client, db
     await db.rollback()
     assert (await listing_row(db, c["lid"])).quantity_kg == 800
     assert (await order_row(db, c["oid"])).restocked_at is not None
+
+
+async def test_manual_admin_refund_also_resolves_the_open_dispute(app_ctx, client, db):
+    """Phase 0: a refund issued straight from the payment (not via the dispute) used to strand the dispute forever."""
+    from app.models.enums import DisputeStatus
+    admin = await make_admin(db, client)
+    c = await paid(client, app_ctx, db)
+    d = (await dispute(client, c)).json()["data"]
+    r = await client.post(f"/api/v1/payments/{c['pid']}/refunds", json={"reason": "goodwill full refund issued"}, headers=admin)
+    assert r.status_code == 201
+    assert (await order_row(db, c["oid"])).status == OrderStatus.REFUNDED
+    assert (await drow(db, d["id"])).status == DisputeStatus.RESOLVED
+
+
+async def test_refund_webhook_for_an_unknown_refund_stays_retryable(app_ctx, client, db):
+    """Phase 0: the refund id is stored after the provider call, so its webhook can arrive first. It must not be dropped."""
+    from app.models.payment_event import PaymentEvent
+    c = await paid(client, app_ctx, db)
+    pr = await pay_row(db, c["pid"])
+    ev = MP.refund_event("processed", refund_id="rfnd_not_stored_yet", payment_id=pr.provider_payment_id, amount_paise=1425000)
+    r = await deliver(client, app_ctx, ev, event_id="evt_early_refund")
+    assert r.json()["status"] == "unmatched"
+    row = await db.scalar(select(PaymentEvent).where(PaymentEvent.provider_event_id == "evt_early_refund").execution_options(populate_existing=True))
+    assert row is not None and row.processed_at is None  # left for redelivery / the recovery sweeper
+    assert (await deliver(client, app_ctx, ev, event_id="evt_early_refund")).json()["status"] == "unmatched"  # redelivery is re-applied, not "duplicate"
