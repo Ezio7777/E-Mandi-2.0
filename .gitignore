@@ -115,3 +115,10 @@ backend/node_modules/
 .pnpm-store/
 .npm/
 .yarn/
+# =========================
+# Local credential and runtime files (never commit)
+# =========================
+Oauth.json
+aws.csv
+razorpay.csv
+*.rdb
